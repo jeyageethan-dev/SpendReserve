@@ -59,11 +59,11 @@ Deno.serve(async (request) => {
   if (link.alerts_enabled !== true) return json({ delivered: false, suppressed: true });
   const chatId = String(link.chat_id);
 
-  // Ensure there is only ONE '[SpendDesk Alert]' header at the very top.
+  // Ensure there is only ONE '[SpendReserve Alert]' header at the very top.
   // Strip any leading titles (with or without markdown, brackets, or duplicates)
   let cleanMessage = message.trim();
-  cleanMessage = cleanMessage.replace(/^(\*?\[?SpendDesk Alert\]?\*?\s*\n*)+/i, '').trim();
-  const textToSend = `[SpendDesk Alert]\n${cleanMessage}`;
+  cleanMessage = cleanMessage.replace(/^(\*?\[?SpendReserve Alert\]?\*?\s*\n*)+/i, '').trim();
+  const textToSend = `[SpendReserve Alert]\n${cleanMessage}`;
 
   const telegramResponse = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
     method: 'POST',
