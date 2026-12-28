@@ -77,6 +77,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const selectedSourceIds = new Set<number>();
   let selectionPressTimer: number | undefined;
   let suppressSelectionClick = false;
+  let editingEngineId: string | undefined;
   let projectionSignature = '';
 
   // Seed fixture rows only when ?demo=1 is explicitly requested.
@@ -242,6 +243,10 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     const actions = sheet.querySelector<HTMLElement>('.actions');
     actions?.classList.add('sd-lending-detail-actions');
     actions?.querySelector('[data-act="confirm"]')?.insertAdjacentElement('afterend', action);
+    const edit = document.createElement('button');
+    edit.type = 'button'; edit.className = 'btn secondary sd-lending-edit-action';
+    edit.dataset.sdLendEdit = 'true'; edit.textContent = 'Edit';
+    actions?.insertBefore(edit, action);
   };
 
   type SavedPerson={name:string;phone:string};
@@ -445,6 +450,24 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
       });
       return;
     }
+    if (button.dataset.sdLendEdit === 'true') {
+      stop(event);
+      const id = currentEngineId();
+      const item = id ? engine.store.getState().workspace?.lendItems.find(record => record.id === id) : undefined;
+      if (!item) { notify('Lending record was not found.', false); return; }
+      editingEngineId = id;
+      bridge.closeSheet(true);
+      window.setTimeout(() => {
+        const choose = root.querySelector<HTMLElement>('button[data-act="choose"]'); choose?.click();
+        window.setTimeout(() => {
+          root.querySelector<HTMLElement>(`[data-form="${item.type === 'lent' ? 'Lent' : 'Borrowed'}"]`)?.click();
+          const form = root.querySelector<HTMLFormElement>('#f6form'); if (!form) return;
+          const set = (name: string, value: string) => { const field = form.querySelector<HTMLInputElement>(`[name="${name}"]`); if (field) field.value = value; };
+          set('name', item.personName); set('phone', item.phone || ''); set('note', item.thingsOrReason); set('amount', String(item.amount)); set('date', item.date);
+        }, 0);
+      }, 0);
+      return;
+    }
     if (button.dataset.act === 'settle') {
       stop(event);
       const id = currentEngineId();
@@ -468,6 +491,17 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   root.addEventListener('contextmenu',event=>{if('pointerType' in event&&(event as PointerEvent).pointerType==='touch'){event.preventDefault();return;}const row=(event.target as HTMLElement).closest<HTMLElement>('.entry[data-record]');if(!row)return;stop(event);selectionMode=true;suppressSelectionClick=false;toggleSelection(Number(row.dataset.record));},{capture:true,signal:abort.signal});
   document.addEventListener('pointermove',event=>{if(Math.hypot(event.clientX-pressX,event.clientY-pressY)>10)window.clearTimeout(selectionPressTimer);},{capture:true,signal:abort.signal});
   document.addEventListener('pointerdown', event => {
+    const groupSummary = (event.target as HTMLElement).closest<HTMLElement>('.sd-person-group > summary');
+    if (groupSummary && root.contains(groupSummary) && event.button === 0 && event.pointerType !== 'mouse') {
+      pressX=event.clientX; pressY=event.clientY; window.clearTimeout(selectionPressTimer);
+      selectionPressTimer=window.setTimeout(()=>{
+        const group=groupSummary.closest<HTMLElement>('.sd-person-group'); if(!group)return;
+        selectionMode=true;
+        group.querySelectorAll<HTMLButtonElement>('.entry[data-record]').forEach(row=>selectedSourceIds.add(Number(row.dataset.record)));
+        suppressSelectionClick=true; renderBulkSelection();
+      },520);
+      return;
+    }
     const entry = (event.target as HTMLElement).closest<HTMLButtonElement>('.entry[data-record]');
     if (!entry || !root.contains(entry) || event.button !== 0 || event.pointerType === 'mouse') return;
     if (selectionMode) { suppressSelectionClick = false; return; }
@@ -491,7 +525,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     const selectedKind = root.querySelector<HTMLInputElement>('.sheet form input[name="amount"]')?.closest('form')?.closest('.sheet')?.querySelector('.sheethead h3')?.textContent;
     const type = selectedKind?.includes('Borrow') ? 'borrowed' : 'lent';
     try {
-      engine.lending.create({
+      const draft: Parameters<typeof engine.lending.update>[1] = {
         personName: String(fields.get('name') || '').trim(),
         thingsOrReason: String(fields.get('note') || '').trim(),
         amount: Number(fields.get('amount')),
@@ -500,7 +534,9 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         date: String(fields.get('date') || ''),
         phone: String(fields.get('phone') || '').trim() || undefined,
         ...(salaryEnabled(engine)?{salarySource:type==='borrowed'?'General' as const:readSource(form)}:{}),
-      });
+      };
+      if (editingEngineId) { engine.lending.update(editingEngineId, draft); editingEngineId = undefined; }
+      else engine.lending.create(draft);
       closeCommittedLending(); notify(engine.workspace.isStageWorkspace()?'Record saved on device':'Record saved');
     } catch (error) { notify(error instanceof Error ? error.message : 'Record could not be saved.', false); }
   }, { capture: true, signal: abort.signal });
@@ -584,10 +620,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         if(row.status!=='Settled'&&paid>0)amount.append(node('small','', (row.type==='Lent'?'Received ':'Repaid ')+fmt(paid)),node('small','','Bal. '+fmt(Math.max(0,original-paid))));
         entry.replaceChildren(icon,description,amount);body.append(entry);
       }
-      const actions=node('div','sd-contact-actions');
-      for(const kind of ['Lent','Borrowed']){const b=document.createElement('button');b.type='button';b.textContent=kind==='Lent'?'+ Lend':'+ Borrow';b.dataset.kind=kind;b.addEventListener('click',()=>{const choose=root.querySelector<HTMLElement>('button[data-act="choose"]');if(!choose)return;choose.dataset.sdB2Bypass='true';choose.click();root.querySelector<HTMLElement>('[data-form="'+kind+'"]')?.click();const form=root.querySelector<HTMLFormElement>('#f6form');const name=form?.querySelector<HTMLInputElement>('[name=name]'),phone=form?.querySelector<HTMLInputElement>('[name=phone]');if(name)name.value=first.name;if(phone)phone.value=first.phone;});actions.append(b);}
-      const manage=document.createElement('button');manage.type='button';manage.className='sd-contact-more';manage.setAttribute('aria-label','Manage '+first.name);manage.textContent='⋯';manage.setAttribute('aria-haspopup','menu');manage.setAttribute('aria-expanded','false');manage.addEventListener('click',e=>{e.stopPropagation();managePerson({name:first.name,phone:first.phone},items.map(e=>Number(e.dataset.record)),manage);});actions.append(manage);
-      body.append(actions);const reveal=node('div','sd-contact-reveal');reveal.append(body);wrap.append(reveal);frag.append(wrap);
+      const reveal=node('div','sd-contact-reveal');reveal.append(body);wrap.append(reveal);frag.append(wrap);
     }
     closePersonMenu();list.replaceChildren(frag);
   };
