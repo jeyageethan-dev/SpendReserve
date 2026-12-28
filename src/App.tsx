@@ -2414,6 +2414,26 @@ export default function App() {
     }
   };
 
+  const handleEditLendItem = (id: string, data: Omit<LendItem, 'id' | 'createdAt'>) => {
+    const current = lendItems.find(item => item.id === id);
+    if (!current) return;
+    const updated = lendItems.map(item => item.id === id ? { ...item, ...data, id: item.id, createdAt: item.createdAt } : item);
+    const changed = updated.find(item => item.id === id);
+    if (!changed) return;
+    markLendUpsert(changed, currentUserEmail);
+    saveStoredLendItems(updated, currentUserEmail);
+    if (activeSheet?.id) saveSheetLendItems(activeSheet.id, updated);
+    setLendItems(updated);
+    showNotification('Lending record updated.', 'success');
+    if (activeSheet) queueSheetPush({ transactions, lendItems: updated });
+    if (user?.email) {
+      const nextWs = buildCloudWorkspace(Date.now() + 50);
+      nextWs.lendItems = updated;
+      cloudVersionRef.current = nextWs.updatedAt;
+      void saveCloudWorkspace(nextWs).catch(console.warn);
+    }
+  };
+
   const handleToggleLendStatus = (id: string) => {
     const item = lendItems.find((i) => i.id === id);
     if (!item) return;
@@ -2603,6 +2623,12 @@ export default function App() {
   const summary = useMemo(() => {
     return calculateSummary(transactions, dateFilteredTransactions);
   }, [transactions, dateFilteredTransactions]);
+
+  // Analytics must calculate from its own section filter. Reusing the global
+  // header-day summary made the cards disagree with the selected trend period.
+  const analyticsSummary = useMemo(() => {
+    return calculateSummary(transactions, filterFor('analytics'));
+  }, [transactions, filterFor, sectionFilters.analytics]);
 
   // Daily refresh (controlled from Settings): refresh the date every 30s / on focus so each
   // new day starts fresh. When switched OFF the dashboard keeps showing the day it was opened on.
@@ -3371,10 +3397,11 @@ export default function App() {
           {activeTab === 'analytics' && (
             <main id="main-content" role="main" tabIndex={-1} className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
               <ApprovedAnalyticsView
-                summary={summary}
+                summary={analyticsSummary}
                 categories={categoryBreakdown}
                 trendItems={trendItems}
                 currency={currency}
+                periodLabel={sectionFilters.analytics.type === 'all' ? 'All records' : sectionFilters.analytics.type === 'custom' ? 'Custom date range' : sectionFilters.analytics.type === 'week' ? 'This week' : sectionFilters.analytics.type === 'month' ? 'This month' : sectionFilters.analytics.type === 'today' ? 'Today' : 'Selected period'}
               />
             </main>
           )}
@@ -3384,6 +3411,7 @@ export default function App() {
               <ApprovedLendBorrowView
                 items={lendItems}
                 onAddItem={handleAddLendItem}
+                onEditItem={handleEditLendItem}
                 onToggleStatus={handleToggleLendStatus}
                 onDeleteItem={handleDeleteLendItem}
                 currency={currency}
