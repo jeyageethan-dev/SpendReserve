@@ -1,4 +1,4 @@
-// SpendDesk — Telegram connection lifecycle (authenticated).
+// SpendReserve — Telegram connection lifecycle (authenticated).
 //
 // Actions (POST JSON, Authorization: user session required):
 //   create_link  -> short-lived single-use linking token + t.me deep link
@@ -198,7 +198,7 @@ Deno.serve(async (request) => {
     const delivered = await sendTelegramMessage(
       botToken,
       String(link.chat_id),
-      '<b>SpendDesk | Test Notification</b>\n\nTelegram alerts are connected and working.'
+      '<b>SpendReserve | Test Notification</b>\n\nTelegram alerts are connected and working.'
     );
     if (!delivered) {
       return json(
