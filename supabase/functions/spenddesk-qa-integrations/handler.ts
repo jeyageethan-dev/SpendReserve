@@ -27,6 +27,13 @@ const same=(a:any,b:any)=>canon(a)===canon(b);
 const premiumFields='spreadsheetId,developerMetadata,sheets(properties(sheetId,title,hidden,gridProperties),developerMetadata,charts(chartId,spec(basicChart(domains)),position),conditionalFormats)';
 const reportDay=(d:Date)=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);return ['year','month','day'].map(k=>p.find(x=>x.type===k)!.value).join('-');};
 const isObj=(v:any):v is Obj=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const isLedgerBackupEnvelope=(value:unknown):value is {format:string;version:number;salt:string;iv:string;ciphertext:string}=>{
+  if(!isObj(value)||Object.keys(value).sort().join(',')!=='ciphertext,format,iv,salt,version')return false;
+  const format=value.format;
+  const version=value.version;
+  const supported=(format==='spenddesk-ledger-backup'&&version===1)||(format==='spendreserve-ledger-backup'&&version===2);
+  return supported&&typeof value.salt==='string'&&typeof value.iv==='string'&&typeof value.ciphertext==='string'&&atob(value.salt).length===16&&atob(value.iv).length===12&&atob(value.ciphertext).length>=17;
+};
 const isId=(v:any)=>typeof v==='string'&&v.length>0&&v.length<=256;
 const validDate=(v:any)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v));
 const money=(v:any)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))&&Math.abs(v*100-Math.round(v*100))<0.00001;
@@ -690,12 +697,12 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       const current=await read();if(!current||body.expectedHash!==await hash(current))return reply({error:'cloud_changed'},409);
       const data=body.backup;if(typeof data!=='string'||new TextEncoder().encode(data).length>2_000_000)return reply({error:'invalid_backup'},400);
       const envelope=JSON.parse(data);
-      if(!isObj(envelope)||Object.keys(envelope).sort().join(',')!=='ciphertext,format,iv,salt,version'||envelope.format!=='spenddesk-ledger-backup'||envelope.version!==1||typeof envelope.salt!=='string'||typeof envelope.iv!=='string'||typeof envelope.ciphertext!=='string'||atob(envelope.salt).length!==16||atob(envelope.iv).length!==12||atob(envelope.ciphertext).length<17)return reply({error:'invalid_backup'},400);
+      if(!isLedgerBackupEnvelope(envelope))return reply({error:'invalid_backup'},400);
       const access=await token();const locked=await claim('drive');if(!locked)return reply({error:'delivery_needs_review'},409);
       let resource=locked.resource_id;
       const operation=crypto.randomUUID();
       try{
-        const boundary='sdqa-'+crypto.randomUUID();const metadata=JSON.stringify({name:(productionDelivery?'SpendDesk-':'SpendDesk-QA-')+new Date().toISOString().replace(/[:.]/g,'-')+'.json',mimeType:'application/json'});
+        const boundary='sdqa-'+crypto.randomUUID();const metadata=JSON.stringify({name:(productionDelivery?'SpendReserve-':'SpendReserve-QA-')+new Date().toISOString().replace(/[:.]/g,'-')+'.json',mimeType:'application/json'});
         const r=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'multipart/related; boundary='+boundary},body:'--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+metadata+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+data+'\r\n--'+boundary+'--',redirect:'error',signal:AbortSignal.timeout(30000)});
         const j=await r.json();if(!r.ok||typeof j.id!=='string'||!/^[A-Za-z0-9_-]{10,}$/.test(j.id))throw Error('drive_upload_unconfirmed');resource=j.id;
         const sha=await hash(data), byteCount=new TextEncoder().encode(data).length;
