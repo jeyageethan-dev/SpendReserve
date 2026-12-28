@@ -1,3 +1,3 @@
-# SpendDesk
+# SpendReserve
 
 Personal finance workspace.
