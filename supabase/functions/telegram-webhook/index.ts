@@ -1,4 +1,4 @@
-// SpendDesk — Telegram bot webhook receiver.
+// SpendReserve — Telegram bot webhook receiver.
 //
 // Telegram POSTs every bot update here after `setWebhook`. Deploy this function
 // with --no-verify-jwt (Telegram cannot send a Supabase JWT); instead it is
@@ -79,7 +79,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '<b>SpendDesk | Connect Telegram</b>\n\nOpen SpendDesk, select Connect Telegram in Settings, then press Start here.'
+      '<b>SpendReserve | Connect Telegram</b>\n\nOpen SpendReserve, select Connect Telegram in Settings, then press Start here.'
     );
     return new Response('ok');
   }
@@ -96,7 +96,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '<b>SpendDesk | Link Already Used</b>\n\nSelect Connect Telegram in SpendDesk to create a new request.'
+      '<b>SpendReserve | Link Already Used</b>\n\nSelect Connect Telegram in SpendReserve to create a new request.'
     );
     return new Response('ok');
   }
@@ -104,7 +104,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '<b>SpendDesk | Link Expired</b>\n\nCreate a new connection request in SpendDesk.'
+      '<b>SpendReserve | Link Expired</b>\n\nCreate a new connection request in SpendReserve.'
     );
     return new Response('ok');
   }
@@ -119,7 +119,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '<b>SpendDesk | Connection Unavailable</b>\n\nThis chat is linked to another account. Disconnect it there before retrying.'
+      '<b>SpendReserve | Connection Unavailable</b>\n\nThis chat is linked to another account. Disconnect it there before retrying.'
     );
     return new Response('ok');
   }
@@ -135,7 +135,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '<b>SpendDesk | Link Already Used</b>\n\nSelect Connect Telegram in SpendDesk to create a new request.'
+      '<b>SpendReserve | Link Already Used</b>\n\nSelect Connect Telegram in SpendReserve to create a new request.'
     );
     return new Response('ok');
   }
@@ -156,7 +156,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '<b>SpendDesk | Connection Failed</b>\n\nOpen SpendDesk to retry.'
+      '<b>SpendReserve | Connection Failed</b>\n\nOpen SpendReserve to retry.'
     );
     return new Response('ok');
   }
@@ -164,7 +164,7 @@ Deno.serve(async (request) => {
   await sendTelegramMessage(
     botToken,
     chatId,
-    '<b>SpendDesk | Telegram Connected</b>\n\nYour SpendDesk alerts will be delivered to this chat.'
+    '<b>SpendReserve | Telegram Connected</b>\n\nYour SpendReserve alerts will be delivered to this chat.'
   );
   return new Response('ok');
 });
