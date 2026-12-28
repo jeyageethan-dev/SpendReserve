@@ -155,7 +155,7 @@ body[data-analytics-live=true] #a8 .app.mobile{max-width:none!important;margin:0
 #a8 .a8-simple-period-copy b{font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #a8 [data-a8-clear-bucket]{min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--green);font:600 11px/1.2 inherit}
 #a8 [data-a8-clear-bucket]:hover{background:var(--soft)}
-#a8 .a8-simple-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#a8 .a8-simple-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 #a8 .a8-simple-metric{display:grid;gap:8px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}
 #a8 .a8-simple-metric span{color:var(--muted);font-size:11px;overflow-wrap:anywhere}
 #a8 .a8-simple-metric strong{color:var(--ink);font-size:18px;letter-spacing:-.02em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
