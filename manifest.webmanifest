@@ -7,6 +7,6 @@
   "background_color": "#E3E9E5",
   "theme_color": "#F0F3F1",
   "icons": [
-    {"src": "/SpendReserve/sr-light-padded.png", "sizes": "365x342", "type": "image/png", "purpose": "any"}
+    {"src": "/SpendReserve/sr-light-padded.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
   ]
 }
