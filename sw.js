@@ -25,8 +25,8 @@
 // Bump the cache namespace whenever the production entry/bundle contract
 // changes. This forces browsers that previously cached the legacy shell to
 // install the current native workspace instead of rendering a blank shell.
-const SHELL_CACHE = 'spenddesk-shell-v3';
-const ASSET_CACHE = 'spenddesk-assets-v2';
+const SHELL_CACHE = 'spenddesk-shell-v4';
+const ASSET_CACHE = 'spenddesk-assets-v3';
 const KEEP_CACHES = [SHELL_CACHE, ASSET_CACHE];
 const SHELL_URLS = ['./', './index.html'];
 
