@@ -1,5 +1,5 @@
-:root { --sr-symbol:url('./sr-light.png'); --sr-name:url('./sr-word-light.png'); }
-html.dark, body.dark, [data-theme=dark], .dark { --sr-symbol:url('./sr-dark.png'); --sr-name:url('./sr-word-dark.png'); }
+:root { --sr-symbol:url('./sr-light.png'); --sr-name:url('./sr-word-light.png?v=02A'); }
+html.dark, body.dark, [data-theme=dark], .dark { --sr-symbol:url('./sr-dark.png'); --sr-name:url('./sr-word-dark.png?v=02A'); }
 html body .brand .sr-symbol, html body .row .sr-symbol, html .sr-symbol, html .sr-name {
   display:inline-block;
   flex:none;
