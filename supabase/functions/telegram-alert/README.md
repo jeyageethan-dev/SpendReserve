@@ -1,6 +1,6 @@
-# SpendDesk Telegram alerts + deep-link connection
+# SpendReserve Telegram alerts + deep-link connection
 
-SpendDesk never keeps the bot token in the browser. Three Edge Functions work together:
+SpendReserve never keeps the bot token in the browser. Three Edge Functions work together:
 
 | Function | Auth | Purpose |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ SpendDesk never keeps the bot token in the browser. Three Edge Functions work to
 2. The app opens `https://t.me/<bot>?start=<token>` (single-use token, 5-minute expiry,
    stored only as a SHA-256 hash server-side).
 3. The user presses **Start** in Telegram; the webhook links that chat to the signed-in
-   SpendDesk account and the app flips to **Connected** automatically.
+   SpendReserve account and the app flips to **Connected** automatically.
 4. **Enable transaction alerts** persists per user (`telegram_links.alerts_enabled`);
    disabling stops new alerts without disconnecting. **Send Test Alert** delivers a real
    message through the bot. **Disconnect Telegram** removes only that user's link.
