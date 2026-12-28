@@ -79,7 +79,7 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() =>
-          caches.match(key).then((cached) => cached || new Response('SpendDesk is offline. Reconnect to open this page.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }))
+          caches.match(key).then((cached) => cached || new Response('SpendReserve is offline. Reconnect to open this page.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }))
         )
     );
     return;
