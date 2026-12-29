@@ -59,6 +59,13 @@ jobs:
           VITE_SPENDDESK_PRODUCTION_INTEGRATIONS: ${{ vars.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS }}
           VITE_RESERVE_PAGES_PATH: SpendReserve
         run: npm exec --offline -- vite build --mode production-rollout
+      - name: Materialize fresh route entrypoints
+        run: |
+          set -eu
+          for route in dashboard transactions analytics lend-borrow integrations settings; do
+            mkdir -p "dist/app/$route"
+            sed 's#\.\./assets/#../../assets/#g' dist/app/index.html > "dist/app/$route/index.html"
+          done
       - name: Deploy to existing gh-pages branch
         uses: JamesIves/github-pages-deploy-action@v4
         with:
