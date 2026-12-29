@@ -33,6 +33,12 @@ export const getStoredSupabaseConfig = () => {
       anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || LOCAL_ISOLATION_ANON_KEY,
     };
   }
+  // Production must never reuse a stale endpoint left by an older account or
+  // previous deployment. The production rollout has a verified endpoint and
+  // public key; always prefer those over browser-local configuration.
+  if (productionWorkspaceBuild) {
+    return { url: productionSupabaseUrl, anonKey: productionSupabaseKey };
+  }
   const url = localStorage.getItem(SUPABASE_URL_KEY) || import.meta.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL;
   const anonKey = localStorage.getItem(SUPABASE_ANON_KEY) || import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY;
   return { url, anonKey };
