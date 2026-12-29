@@ -1,5 +1,34 @@
 import './shared-dashboard-header.css';
 
+// Safari can retain an earlier missing favicon for nested app routes. Keep a
+// single absolute, cache-busted brand link on every authenticated page so the
+// browser resolves the same asset as the auth pages and the home-screen icon.
+function ensureBrandFavicon(): void {
+  if (typeof document === 'undefined') return;
+  const href = '/SpendReserve/sr-light.png?v=03';
+  let icon = document.head.querySelector<HTMLLinkElement>('link[data-spendreserve-favicon]');
+  if (!icon) {
+    icon = document.createElement('link');
+    icon.rel = 'icon';
+    icon.type = 'image/png';
+    icon.sizes = '512x512';
+    icon.dataset.spendreserveFavicon = 'true';
+    document.head.appendChild(icon);
+  }
+  icon.href = href;
+  let apple = document.head.querySelector<HTMLLinkElement>('link[data-spendreserve-apple-icon]');
+  if (!apple) {
+    apple = document.createElement('link');
+    apple.rel = 'apple-touch-icon';
+    apple.sizes = '512x512';
+    apple.dataset.spendreserveAppleIcon = 'true';
+    document.head.appendChild(apple);
+  }
+  apple.href = href;
+}
+
+ensureBrandFavicon();
+
 // The shell uses the same responsive light/dark wordmark assets as the auth
 // header.  `reserve.css` swaps these classes to the correct theme asset.
 const logo = '';
