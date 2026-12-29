@@ -973,9 +973,9 @@ render();window.__spendDeskSettingsC1={root:root,restorePage:key=>{if(dialog)clo
     a.querySelectorAll('button').forEach(b => {
       const raw = (b.dataset.period || b.textContent || '').trim().toLowerCase();
       if (raw === 'today') { b.remove(); return; }
-      if (raw === 'this week' || raw === 'week') { b.dataset.period = 'Week'; b.textContent = 'Week'; }
-      if (raw === 'this month' || raw === 'month') { b.dataset.period = 'Month'; b.textContent = 'Month'; }
-      if (raw === 'this year' || raw === 'year') { b.dataset.period = 'Year'; b.textContent = 'Year'; }
+      if (raw === 'this week' || raw === 'week') { if (b.dataset.period !== 'Week') b.dataset.period = 'Week'; if (b.textContent !== 'Week') b.textContent = 'Week'; }
+      if (raw === 'this month' || raw === 'month') { if (b.dataset.period !== 'Month') b.dataset.period = 'Month'; if (b.textContent !== 'Month') b.textContent = 'Month'; }
+      if (raw === 'this year' || raw === 'year') { if (b.dataset.period !== 'Year') b.dataset.period = 'Year'; if (b.textContent !== 'Year') b.textContent = 'Year'; }
     });
     const b = a.querySelector('button[data-period="Week"]');
     if (b && a.dataset.weekDefault !== '1') { a.dataset.weekDefault = '1'; b.click(); }
