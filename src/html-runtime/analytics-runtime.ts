@@ -139,7 +139,7 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
     const date = asDate(projectionAnchor);
     label.textContent = period === 'Day' ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : period === 'Week' ? `Week of ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : period === 'Month' ? date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : String(date.getFullYear());
   };
-  const renderSimpleAnalytics=()=>{
+  const renderSimpleAnalytics=()=>{return;
     const inner=root.querySelector<HTMLElement>('.inner'),workspace=engine.store.getState().workspace;if(!inner||!workspace)return;
     if(inner.classList.contains('sd-salary-view')){inner.classList.remove('a8-simple-active');inner.querySelector('.a8-simple-analytics')?.remove();return;}
     inner.classList.add('a8-simple-active');
