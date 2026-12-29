@@ -66,6 +66,18 @@ jobs:
             mkdir -p "dist/app/$route"
             sed 's#\.\./assets/#../../assets/#g' dist/app/index.html > "dist/app/$route/index.html"
           done
+      - name: Apply final UI interaction polish
+        run: |
+          set -eu
+          node - <<'NODE'
+          const fs = require('fs');
+          const patch = fs.readFileSync('scripts/postbuild-ui-fix.js', 'utf8');
+          const files = ['dist/app/index.html', ...['dashboard','transactions','analytics','lend-borrow','integrations','settings'].map(r => `dist/app/${r}/index.html`)];
+          for (const file of files) {
+            const html = fs.readFileSync(file, 'utf8');
+            if (!html.includes('Final interaction polish')) fs.writeFileSync(file, html.replace('</body>', '<script>/* Final interaction polish */' + patch + '</script></body>'));
+          }
+          NODE
       - name: Deploy to existing gh-pages branch
         uses: JamesIves/github-pages-deploy-action@v4
         with:
