@@ -224,21 +224,26 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
 
 async function start() {
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    // Remove the previous root-scoped dashboard worker before the unified
-    // worker is installed. This prevents stale HTML/cache ownership across
-    // tabs and devices after the rollout.
-    const registrations = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(registrations.filter(registration => /\/dashboard-sw\.js(?:\?|$)/.test(registration.active?.scriptURL || registration.scope)).map(registration => registration.unregister()));
-    if (import.meta.env.PROD) {
-      // The Pages build emits the worker at the project root, while the
-      // authenticated shell runs under /app/. A relative ./sw.js therefore
-      // resolves to /app/sw.js (404) and aborts startup on every fresh load.
-      const workerUrl = productionWorkspaceBuild
-        ? new URL('sw.js', productionWorkspaceRoot)
-        : new URL('./sw.js', location.href);
-      const workerScope = productionWorkspaceBuild ? productionWorkspaceRoot : new URL('./', location.href).href;
-      await navigator.serviceWorker.register(workerUrl, { scope: workerScope });
-    }
+    // Service-worker work is an enhancement only. Never hold the whole app
+    // behind browser storage/network cleanup: Safari/old tabs can make
+    // getRegistrations() or register() wait indefinitely.
+    const workerSetup = (async () => {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations
+        .filter(registration => /\/dashboard-sw\.js(?:\?|$)/.test(registration.active?.scriptURL || registration.scope))
+        .map(registration => registration.unregister()));
+      if (import.meta.env.PROD) {
+        const workerUrl = productionWorkspaceBuild
+          ? new URL('sw.js', productionWorkspaceRoot)
+          : new URL('./sw.js', location.href);
+        const workerScope = productionWorkspaceBuild ? productionWorkspaceRoot : new URL('./', location.href).href;
+        await navigator.serviceWorker.register(workerUrl, { scope: workerScope });
+      }
+    })();
+    await Promise.race([
+      workerSetup,
+      new Promise<void>(resolve => window.setTimeout(resolve, 1500)),
+    ]).catch(error => console.warn('Service worker setup skipped; continuing without offline cache.', error));
   }
   if (productionWorkspaceBuild && !isProductionWorkspaceUrl(new URL(location.href))) {
     throw Error('Production workspace entry is unavailable.');
