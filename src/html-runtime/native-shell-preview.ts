@@ -223,11 +223,6 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
 }
 
 async function start() {
-  if (productionWorkspaceBuild &&
-      (!isProductionWorkspaceUrl(new URL(location.href)) ||
-        import.meta.env.VITE_WORKSPACE_CANDIDATE !== 'true')) {
-    throw Error('Production workspace entry is unavailable.');
-  }
   const stage = isAuthStage();
   let draft = isDraftStage();
   let draftLockUnavailable=false;
