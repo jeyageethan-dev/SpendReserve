@@ -83,7 +83,7 @@ jobs:
           }
           NODE
       - name: Include SpendReserve brand assets
-        run: cp sr-light.png sr-dark.png sr-word-light.png sr-word-dark.png dist/
+        run: cp sr-light.png sr-dark.png sr-light-padded.png sr-dark-padded.png sr-word-light.png sr-word-dark.png dist/
       - name: Deploy to existing gh-pages branch
         uses: JamesIves/github-pages-deploy-action@v4
         with:
