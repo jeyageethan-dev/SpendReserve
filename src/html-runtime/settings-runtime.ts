@@ -11,6 +11,8 @@ import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCal
 import type { VerifiedSignInMethod, DateFormat } from './stage-settings-access';
 import type { CategoryDef } from '../lib/storage';
 import { smartWalletOverview, type SmartWallet } from '../lib/smartWallets';
+import { getSupabase } from '../lib/supabase';
+import { getNativePushStatus, subscribeToNativePush, unsubscribeNativePush, type NativePushStatus } from '../lib/webPush';
 
 type SourceCategory = { id: string | number; name: string; type?: string; used?: number; icon?: string };
 type SourceSnapshot = { method?: VerifiedSignInMethod; dateFormat?: DateFormat; profileDraft?: {avatar:string|null;busy:boolean}; profile: { name: string; email: string; avatar: string | null }; appearance: 'System' | 'Light' | 'Dark'; currency: string; categories: SourceCategory[]; wallets?: SmartWallet[]; page: string; dialog?: string; filter?: string; selected?: string | number };
@@ -63,6 +65,42 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
   const ownsEngine = !options.engine;
   if (ownsEngine) await engine.initialize();
   const abort = new AbortController();
+  let nativePushStatus: NativePushStatus | null = null;
+
+  const syncNativePushCard = async () => {
+    if (bridge.snapshot().page !== 'settings') return;
+    const main = root.querySelector<HTMLElement>('.app > .main > main');
+    if (!main) return;
+    let card = main.querySelector<HTMLElement>('[data-sd-native-push-card]');
+    if (!card) {
+      card = document.createElement('div');
+      card.dataset.sdNativePushCard = 'true';
+      card.className = 'group';
+      card.style.marginTop = '10px';
+      card.innerHTML = `<button type="button" class="entry" data-sd-native-push>
+        <span aria-hidden="true" style="font-size:18px">🔔</span>
+        <span class="grow"><strong>Native notifications</strong><span class="muted" data-sd-native-push-copy style="display:block">Checking this device…</span></span>
+        <span class="muted" data-sd-native-push-state>›</span>
+      </button>`;
+      main.append(card);
+    }
+    nativePushStatus = await getNativePushStatus().catch(() => null);
+    const copy = card.querySelector<HTMLElement>('[data-sd-native-push-copy]');
+    const state = card.querySelector<HTMLElement>('[data-sd-native-push-state]');
+    if (!nativePushStatus?.supported) {
+      if (copy) copy.textContent = 'Not supported in this browser';
+      if (state) state.textContent = '—';
+    } else if (!nativePushStatus.configured) {
+      if (copy) copy.textContent = 'Push service is being configured';
+      if (state) state.textContent = '—';
+    } else if (nativePushStatus.subscribed) {
+      if (copy) copy.textContent = 'Enabled on this device';
+      if (state) state.textContent = 'On';
+    } else {
+      if (copy) copy.textContent = 'Enable transaction and reminder alerts';
+      if (state) state.textContent = '›';
+    }
+  };
 
   const openClearDataDialog = () => {
     const app = root.querySelector<HTMLElement>('.app');
@@ -158,6 +196,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     if(catDialog&&!catDialog.classList.contains('sd-category-dialog')){catDialog.classList.add('sd-category-dialog');if(innerWidth>620){catDialog.style.setProperty('width','360px','important');catDialog.style.setProperty('max-width','360px','important');catDialog.style.setProperty('min-width','0','important');}const name=catDialog.querySelector<HTMLInputElement>('#scname');if(name)name.placeholder='Enter category name';const add=catDialog.querySelector('[data-a="save"]');if(add)add.textContent='Add category';const typeLabel=Array.from(catDialog.querySelectorAll<HTMLElement>('.muted')).find(n=>n.textContent==='Category type');if(typeLabel?.nextElementSibling){const typeValue=typeLabel.nextElementSibling;const row=document.createElement('div');row.className='sd-category-type';typeLabel.before(row);row.append(typeLabel,typeValue);}}
     installSettingsBottomNavigation(root);
     decorateCompletedNavigation(root);
+    void syncNativePushCard();
   };
   const project = () => {
     const state = engine.store.getState();
@@ -201,6 +240,25 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
 
   root.addEventListener('click', event => {
     const target = event.target as HTMLElement;
+    if (target.closest<HTMLElement>('[data-sd-native-push]')) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      void (async () => {
+        const button = root.querySelector<HTMLButtonElement>('[data-sd-native-push]');
+        if (!button || !nativePushStatus?.supported || !nativePushStatus.configured) return;
+        button.disabled = true;
+        try {
+          const { data: { user } } = await getSupabase().auth.getUser();
+          if (!user) throw new Error('Sign in before enabling notifications.');
+          if (nativePushStatus.subscribed) await unsubscribeNativePush(user.id);
+          else await subscribeToNativePush(user.id, `${navigator.platform || 'Device'} · ${new Date().toLocaleDateString()}`);
+          showSharedToast(root, nativePushStatus.subscribed ? 'Native notifications disabled' : 'Native notifications enabled');
+          await syncNativePushCard();
+        } catch (error) {
+          showSharedToast(root, error instanceof Error ? error.message : 'Unable to update notifications');
+        } finally { button.disabled = false; }
+      })();
+      return;
+    }
     if (options.persistentShell && target.closest('[data-a="signout"]')) {
       event.preventDefault(); event.stopImmediatePropagation();
       openSharedSignOutConfirmation(root, navigateToAuthentication); return;
