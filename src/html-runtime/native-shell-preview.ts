@@ -229,7 +229,16 @@ async function start() {
     // tabs and devices after the rollout.
     const registrations = await navigator.serviceWorker.getRegistrations();
     await Promise.all(registrations.filter(registration => /\/dashboard-sw\.js(?:\?|$)/.test(registration.active?.scriptURL || registration.scope)).map(registration => registration.unregister()));
-    if (import.meta.env.PROD) await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    if (import.meta.env.PROD) {
+      // The Pages build emits the worker at the project root, while the
+      // authenticated shell runs under /app/. A relative ./sw.js therefore
+      // resolves to /app/sw.js (404) and aborts startup on every fresh load.
+      const workerUrl = productionWorkspaceBuild
+        ? new URL('sw.js', productionWorkspaceRoot)
+        : new URL('./sw.js', location.href);
+      const workerScope = productionWorkspaceBuild ? productionWorkspaceRoot : new URL('./', location.href).href;
+      await navigator.serviceWorker.register(workerUrl, { scope: workerScope });
+    }
   }
   if (productionWorkspaceBuild && !isProductionWorkspaceUrl(new URL(location.href))) {
     throw Error('Production workspace entry is unavailable.');
