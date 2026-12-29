@@ -102,6 +102,75 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     }
   };
 
+  const refineSettingsUi = () => {
+    const main = root.querySelector<HTMLElement>('.app > .main > main');
+    if (!main) return;
+    const page = bridge.snapshot().page;
+
+    // Keep all notification controls in Preferences instead of appending the
+    // card after the footer. This makes the setting discoverable and keeps the
+    // Settings page ordered like a native settings screen.
+    if (page === 'settings') {
+      const notificationCard = main.querySelector<HTMLElement>('[data-sd-native-push-card]');
+      const labels = [...main.querySelectorAll<HTMLElement>(':scope > .label')];
+      const dataLabel = labels.find(label => label.textContent?.trim() === 'Data');
+      if (notificationCard) {
+        let notificationLabel = main.querySelector<HTMLElement>('[data-sd-notification-label]');
+        if (!notificationLabel) {
+          notificationLabel = document.createElement('div');
+          notificationLabel.className = 'label';
+          notificationLabel.dataset.sdNotificationLabel = 'true';
+          notificationLabel.textContent = 'Notifications';
+        }
+        if (dataLabel) {
+          dataLabel.before(notificationLabel, notificationCard);
+        } else if (notificationCard.parentElement === main) {
+          main.prepend(notificationLabel, notificationCard);
+        }
+      }
+
+      const importRow = [...main.querySelectorAll<HTMLElement>('.entry')]
+        .find(row => row.textContent?.trim().startsWith('Import & export'));
+      if (importRow) {
+        const text = importRow.querySelector('.grow, span');
+        if (text) text.childNodes.forEach(node => { if (node.nodeType === Node.TEXT_NODE && node.textContent?.includes('Import & export')) node.textContent = 'Backup & restore'; });
+      }
+
+      // Destructive cleanup is intentionally below sign-out and requires the
+      // existing RESET confirmation dialog. It only clears local workspace
+      // data, never the account or cloud backups.
+      if (!main.querySelector('[data-sd-settings-clear]')) {
+        const signout = [...main.querySelectorAll<HTMLElement>('.group')]
+          .find(group => group.querySelector('[data-a="signout"]'));
+        if (signout) {
+          const label = document.createElement('div');
+          label.className = 'label';
+          label.textContent = 'Privacy';
+          const group = document.createElement('div');
+          group.className = 'group';
+          group.innerHTML = `<button type="button" class="entry danger" data-sd-settings-clear>
+            <span><strong>Delete all local data</strong><small>Remove this device's records and preferences</small></span><span aria-hidden="true">›</span>
+          </button>`;
+          signout.after(label, group);
+        }
+      }
+    }
+
+    if (page === 'data') {
+      const title = main.querySelector('h1');
+      if (title) title.textContent = 'Backup & restore';
+      const rows = [...main.querySelectorAll<HTMLElement>('.entry')];
+      const exportRow = rows.find(row => row.textContent?.includes('Export data'));
+      const importRow = rows.find(row => row.textContent?.includes('Import data'));
+      if (exportRow) {
+        exportRow.innerHTML = exportRow.innerHTML.replace('Export data', 'Create backup').replace('Download an encrypted ledger backup', 'Download a secure copy of your records');
+      }
+      if (importRow) {
+        importRow.innerHTML = importRow.innerHTML.replace('Import data', 'Restore backup').replace('Restore from a backup file', 'Replace your records from a backup file');
+      }
+    }
+  };
+
   const openClearDataDialog = () => {
     const app = root.querySelector<HTMLElement>('.app');
     if (!app || app.querySelector('.sd-clear-data-overlay')) return;
@@ -192,6 +261,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
         </div>
         <p class="privacy sd-privacy-note"><span aria-hidden="true">✓</span><span>Your data stays in your personal workspace. Clearing data requires confirmation.</span></p>`;
     }
+    refineSettingsUi();
     const catDialog=root.querySelector<HTMLElement>('.dialog[aria-label="New category"]');
     if(catDialog&&!catDialog.classList.contains('sd-category-dialog')){catDialog.classList.add('sd-category-dialog');if(innerWidth>620){catDialog.style.setProperty('width','360px','important');catDialog.style.setProperty('max-width','360px','important');catDialog.style.setProperty('min-width','0','important');}const name=catDialog.querySelector<HTMLInputElement>('#scname');if(name)name.placeholder='Enter category name';const add=catDialog.querySelector('[data-a="save"]');if(add)add.textContent='Add category';const typeLabel=Array.from(catDialog.querySelectorAll<HTMLElement>('.muted')).find(n=>n.textContent==='Category type');if(typeLabel?.nextElementSibling){const typeValue=typeLabel.nextElementSibling;const row=document.createElement('div');row.className='sd-category-type';typeLabel.before(row);row.append(typeLabel,typeValue);}}
     installSettingsBottomNavigation(root);
@@ -264,6 +334,9 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       openSharedSignOutConfirmation(root, navigateToAuthentication); return;
     }
     if (target.closest<HTMLElement>('[data-sd-clear-data]')) {
+      event.preventDefault(); event.stopImmediatePropagation(); openClearDataDialog(); return;
+    }
+    if (target.closest<HTMLElement>('[data-sd-settings-clear]')) {
       event.preventDefault(); event.stopImmediatePropagation(); openClearDataDialog(); return;
     }
     if (target.closest<HTMLElement>('[data-a="go:integrations"]')) {
