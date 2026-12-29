@@ -86,7 +86,12 @@ function install() {
   const initialPageFromUrl = (): AuthPage => {
     const queryPage = new URLSearchParams(location.search).get('page')?.toLowerCase().trim();
     const hashPage = location.hash.replace(/^#/, '').toLowerCase().trim();
-    const pathPage = /\/signup\/(?:index\.html)?$/.test(location.pathname) ? 'signup' : /\/login\/(?:index\.html)?$/.test(location.pathname) ? 'signin' : '';
+    // GitHub Pages can preserve the repository prefix and may omit the final
+    // slash. Match the route by its final path segment so /login/, /login and
+    // /SpendReserve/login/index.html always open the sign-in form, while the
+    // project root remains the public welcome screen.
+    const normalizedPath = location.pathname.replace(/\/+$/, '').toLowerCase();
+    const pathPage = normalizedPath.endsWith('/signup') || normalizedPath.endsWith('/signup/index.html') ? 'signup' : normalizedPath.endsWith('/login') || normalizedPath.endsWith('/login/index.html') ? 'signin' : '';
     const candidate = queryPage || hashPage || pathPage;
     return candidate === 'signin' || candidate === 'signup' || candidate === 'recover' || candidate === 'reset' ? candidate : 'welcome';
   };
