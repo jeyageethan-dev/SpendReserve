@@ -82,6 +82,8 @@ jobs:
             fs.writeFileSync('dist/' + route + '/dashboard-sw.js', "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));");
           }
           NODE
+      - name: Include SpendReserve brand assets
+        run: cp sr-light.png sr-dark.png sr-word-light.png sr-word-dark.png dist/
       - name: Deploy to existing gh-pages branch
         uses: JamesIves/github-pages-deploy-action@v4
         with:
