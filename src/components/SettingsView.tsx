@@ -61,6 +61,7 @@ import {
 } from '../lib/telegramConnect';
 import { generateBankStatementPdf } from '../lib/statementPdf';
 import { triggerFeedback, isSoundFeedbackEnabled, setSoundFeedbackEnabled } from '../lib/haptics';
+import { getNativePushStatus, listNotificationLogs, subscribeToNativePush, unsubscribeNativePush, NativePushStatus } from '../lib/webPush';
 import './approved-settings-integration.css';
 
 interface IosSwitchProps {
@@ -376,12 +377,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isTogglingTelegram, setIsTogglingTelegram] = useState(false);
   const [isDisconnectingTelegram, setIsDisconnectingTelegram] = useState(false);
   const [showDisconnectConfirm, setShowDisconnectConfirm] = useState(false);
+  const [nativePushStatus, setNativePushStatus] = useState<NativePushStatus | null>(null);
+  const [nativePushBusy, setNativePushBusy] = useState(false);
+  const [notificationLogs, setNotificationLogs] = useState<Array<{ id: string; title: string; body: string; created_at: string; read_at: string | null }>>([]);
 
   const telegramConnected = Boolean(telegramLinkStatus?.connected);
   // Still asking the server: a third state between connected and not-connected.
   const telegramUnknown = isTelegramStatusLoading && !telegramLinkStatus;
   const telegramPending =
     isWaitingForTelegram || Boolean(telegramLinkStatus?.pending && !telegramConnected);
+
+  useEffect(() => {
+    if (currentSubPage !== 'alerts' || !user?.id) return;
+    let cancelled = false;
+    void Promise.all([getNativePushStatus(), listNotificationLogs(user.id)])
+      .then(([status, logs]) => {
+        if (!cancelled) { setNativePushStatus(status); setNotificationLogs(logs as typeof notificationLogs); }
+      })
+      .catch(() => { if (!cancelled) setNativePushStatus(null); });
+    return () => { cancelled = true; };
+  }, [currentSubPage, user?.id]);
+
+  const handleNativePushToggle = async () => {
+    if (!user?.id || nativePushBusy) return;
+    setNativePushBusy(true);
+    try {
+      if (nativePushStatus?.subscribed) {
+        await unsubscribeNativePush(user.id);
+        onNotification?.('Notifications disabled on this device.', 'success');
+      } else {
+        await subscribeToNativePush(user.id, `${navigator.platform || 'Device'} · ${new Date().toLocaleDateString()}`);
+        onNotification?.('Notifications enabled on this device.', 'success');
+      }
+      setNativePushStatus(await getNativePushStatus());
+    } catch (error: any) {
+      onNotification?.(error?.message || 'Could not update notification permission.', 'error');
+      setNativePushStatus(await getNativePushStatus().catch(() => null));
+    } finally {
+      setNativePushBusy(false);
+    }
+  };
 
   // Mirror a pending server-side link request (e.g. page reopened mid-flow).
   useEffect(() => {
@@ -1571,6 +1606,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {currentSubPage === 'alerts' && (
               <div className="space-y-4 animate-in fade-in duration-150">
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-emerald-200/80 dark:border-emerald-900/60 p-5 sm:p-6 shadow-xs space-y-4">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0"><BellRing className="w-5 h-5" /></div>
+                    <div className="min-w-0 flex-1"><h3 className="text-sm font-bold text-slate-900 dark:text-white">SpendReserve Notifications</h3><p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 mt-1 md:text-xs">Native notifications for this signed-in account. Each browser/device is registered separately.</p></div>
+                    <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${nativePushStatus?.subscribed ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}`}>{nativePushStatus?.subscribed ? 'Enabled' : 'Not enabled'}</span>
+                  </div>
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 md:text-xs">{!nativePushStatus ? 'Checking this device…' : !nativePushStatus.supported ? 'This browser does not support native push. On iPhone/iPad, install SpendReserve to the Home Screen first.' : !nativePushStatus.configured ? 'Push service is waiting for the VAPID public key configuration.' : nativePushStatus.permission === 'denied' ? 'Notifications are blocked in browser settings. Allow them, then try again.' : nativePushStatus.subscribed ? 'This device can receive alerts even when the app tab is closed, subject to OS/browser delivery rules.' : 'Enable this device to receive alerts. You can disable it any time.'}</div>
+                  <button type="button" onClick={handleNativePushToggle} disabled={nativePushBusy || !nativePushStatus?.supported || !nativePushStatus?.configured} className={`w-full px-4 py-3 rounded-2xl text-xs font-bold transition-colors flex items-center justify-center gap-2 md:text-sm ${nativePushStatus?.subscribed ? 'border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30' : 'bg-emerald-600 hover:bg-emerald-700 text-white'} disabled:opacity-50 disabled:cursor-not-allowed`}>{nativePushBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <BellRing className="w-4 h-4" />}{nativePushStatus?.subscribed ? 'Disable on this device' : 'Enable native notifications'}</button>
+                  {notificationLogs.length > 0 && <div className="pt-2 border-t border-slate-100 dark:border-slate-800"><div className="text-xs font-bold text-slate-800 dark:text-slate-100 mb-2">Recent notification history</div><div className="space-y-2 max-h-48 overflow-auto">{notificationLogs.map((log) => <div key={log.id} className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2"><div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">{log.title}</span><span className="text-[10px] text-slate-400 shrink-0">{new Date(log.created_at).toLocaleDateString()}</span></div><div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{log.body}</div></div>)}</div></div>}
+                </div>
                 <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-5">
                   <div className="flex items-start gap-3">
                     <div className="w-10 h-10 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
