@@ -121,5 +121,27 @@ export async function loadStageWorkspace(onInvalidated: () => void) {
     const remote = (data?.workspace ?? null) as CloudWorkspace | null;
     const workspace = projectStageWorkspace(user, remote);
     return {user, remote, workspace, dispose: () => subscription.unsubscribe()};
-  } catch (error) { subscription.unsubscribe(); throw error; }
+  } catch (error) {
+    // A malformed/temporarily unavailable workspace must not blank the entire
+    // authenticated shell. We already verified the session and owner above;
+    // keep the app usable in a read-only empty state and let the shell surface
+    // its normal sync/retry affordance instead of trapping the user on the
+    // generic "close other tabs" screen.
+    console.warn('Cloud workspace read failed; opening safe read-only shell.', error);
+    if (owner) {
+      const { data: { user: fallbackUser } } = await c.auth.getUser().catch(() => ({ data: { user: null as User | null } }));
+      if (fallbackUser && fallbackUser.id === owner) {
+        const fallbackWorkspace = projectStageWorkspace(fallbackUser, null);
+        return {
+          user: fallbackUser,
+          remote: null,
+          workspace: fallbackWorkspace,
+          workspaceUnavailable: true,
+          dispose: () => subscription.unsubscribe(),
+        };
+      }
+    }
+    subscription.unsubscribe();
+    throw error;
+  }
 }

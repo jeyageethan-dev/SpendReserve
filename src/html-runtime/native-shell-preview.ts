@@ -265,6 +265,10 @@ async function start() {
     const loaded=await loadStageWorkspace(invalidate);
     if(!loaded){invalidate();return;}
     disposeStage=loaded.dispose;stageOwner=loaded.user;stageRemoteBase=loaded;
+    // Keep a verified session usable when its cloud row is temporarily
+    // unreadable, but never allow a degraded empty snapshot to overwrite the
+    // user's real workspace. The shell will remain read-only until a retry.
+    if ('workspaceUnavailable' in loaded && loaded.workspaceUnavailable) draft=false;
     if(draft){
       const tab=await openTabDraft(loaded.user.id);
       releaseLock=tab?.release;if(tab)draftStorage=tab.storage;
