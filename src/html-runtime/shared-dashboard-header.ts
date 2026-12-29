@@ -5,7 +5,9 @@ import './shared-dashboard-header.css';
 // browser resolves the same asset as the auth pages and the home-screen icon.
 function ensureBrandFavicon(): void {
   if (typeof document === 'undefined') return;
-  const href = '/SpendReserve/sr-light.png?v=03';
+  const lightHref = '/SpendReserve/sr-light-padded.png?v=04';
+  const darkHref = '/SpendReserve/sr-dark-padded.png?v=04';
+  const currentHref = () => matchMedia('(prefers-color-scheme: dark)').matches ? darkHref : lightHref;
   let icon = document.head.querySelector<HTMLLinkElement>('link[data-spendreserve-favicon]');
   if (!icon) {
     icon = document.createElement('link');
@@ -15,7 +17,7 @@ function ensureBrandFavicon(): void {
     icon.dataset.spendreserveFavicon = 'true';
     document.head.appendChild(icon);
   }
-  icon.href = href;
+  icon.href = currentHref();
   let apple = document.head.querySelector<HTMLLinkElement>('link[data-spendreserve-apple-icon]');
   if (!apple) {
     apple = document.createElement('link');
@@ -24,7 +26,9 @@ function ensureBrandFavicon(): void {
     apple.dataset.spendreserveAppleIcon = 'true';
     document.head.appendChild(apple);
   }
-  apple.href = href;
+  apple.href = currentHref();
+  const updateForTheme = () => { icon!.href = currentHref(); apple!.href = currentHref(); };
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', updateForTheme);
 }
 
 ensureBrandFavicon();
