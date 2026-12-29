@@ -1778,7 +1778,7 @@ void start().catch(error => {
   console.error(error);
   document.documentElement.dataset.nativeShellError = 'true';
   const status=document.getElementById('sd112-startup');
-  if(status){status.setAttribute('role','alert');const detail=error instanceof Error?` (${error.message})`:'';status.querySelector('span')!.textContent=isAuthStage()?`Unable to load your cloud workspace safely. Close other draft tabs, check internet/storage, then reload.${detail}`:`Unable to load SpendDesk. Please reload.${detail}`;status.querySelector('button')!.hidden=false;
+  if(status){status.setAttribute('role','alert');const detail=error?` [${error instanceof Error?error.message:String(error)}]`:'';status.querySelector('span')!.textContent=isAuthStage()?`Unable to load your cloud workspace safely. Close other draft tabs, check internet/storage, then reload.${detail}`:`Unable to load SpendDesk. Please reload.${detail}`;status.querySelector('button')!.hidden=false;
 
   }
 });
