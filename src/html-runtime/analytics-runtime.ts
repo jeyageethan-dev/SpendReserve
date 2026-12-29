@@ -300,7 +300,7 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
     bridge.setData(latestProjection.data, latestProjection.activities);
     const period = activePeriod();
     syncP13(period);
-    applyPeriodCopy(period); applyOverviewCopy(period); applyInsightCopy(period); decorateChrome(); decorateDesktopAnalyticsLayout(); attachMotionHooks(); renderSimpleAnalytics();
+    applyPeriodCopy(period); applyOverviewCopy(period); applyInsightCopy(period); decorateChrome(); decorateDesktopAnalyticsLayout(); attachMotionHooks();
   };
   const setViewport = () => { bridge.setDevice(device()); window.setTimeout(sync, 0); };
   const setTheme = (preference = readThemePreference()) => { bridge.setTheme(resolveTheme(preference)); window.setTimeout(sync, 0); };
