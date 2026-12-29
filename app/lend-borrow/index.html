@@ -967,7 +967,19 @@ render();window.__spendDeskSettingsC1={root:root,restorePage:key=>{if(dialog)clo
   const root = () => document.getElementById('final6');
   const api = () => window.__spendDeskLendingL7;
   const wallet = () => { const t = root()?.querySelector('#f6wallet')?.textContent || ''; return Number(t.replace(/[^0-9.-]/g, '')) || 0; };
-  const week = () => { const a = document.getElementById('a8'); if (!a || a.dataset.weekDefault === '1') return; const b = a.querySelector('button[data-period="Week"]'); if (b) { a.dataset.weekDefault = '1'; b.click(); } };
+  const week = () => {
+    const a = document.getElementById('a8');
+    if (!a) return;
+    a.querySelectorAll('button').forEach(b => {
+      const raw = (b.dataset.period || b.textContent || '').trim().toLowerCase();
+      if (raw === 'today') { b.remove(); return; }
+      if (raw === 'this week' || raw === 'week') { b.dataset.period = 'Week'; b.textContent = 'Week'; }
+      if (raw === 'this month' || raw === 'month') { b.dataset.period = 'Month'; b.textContent = 'Month'; }
+      if (raw === 'this year' || raw === 'year') { b.dataset.period = 'Year'; b.textContent = 'Year'; }
+    });
+    const b = a.querySelector('button[data-period="Week"]');
+    if (b && a.dataset.weekDefault !== '1') { a.dataset.weekDefault = '1'; b.click(); }
+  };
   const bar = () => { const r = root(), list = r?.querySelector('#f6list'); if (!list) return; let b = r.querySelector('[data-bulk-bar]'); if (!b) { b = document.createElement('div'); b.dataset.bulkBar = '1'; b.className = 'bulkbar'; list.parentNode.insertBefore(b, list); } b.innerHTML = selected.size ? '<span>' + selected.size + ' selected</span><button data-bulk-cancel>Cancel</button><button data-bulk-delete>Delete selected</button>' : ''; b.style.display = selected.size ? 'flex' : 'none'; r.querySelectorAll('.entry[data-record]').forEach(e => e.classList.toggle('bulk-selected', selected.has(Number(e.dataset.record)))); };
   const selectPerson = entry => { const r = root(), name = entry.querySelector('.name')?.textContent?.trim(); if (!name) return; const rows = [...r.querySelectorAll('.entry[data-record]')].filter(e => e.querySelector('.name')?.textContent?.trim() === name).map(e => Number(e.dataset.record)); const all = rows.every(id => selected.has(id)); rows.forEach(id => all ? selected.delete(id) : selected.add(id)); bar(); };
   const enhance = () => { const r = root(), box = r?.querySelector('#f6body'); if (!box || box.querySelector('[data-bulk-ui="edit"]')) return; const confirm = box.querySelector('button[data-act="confirm"]'), actions = confirm?.closest('.actions'); if (!confirm || !actions) return; confirm.textContent = 'Re-open record'; const edit = document.createElement('button'); edit.className = 'btn secondary'; edit.textContent = 'Edit'; edit.dataset.bulkUi = 'edit'; const del = document.createElement('button'); del.className = 'btn secondary'; del.textContent = 'Delete'; del.dataset.bulkUi = 'delete'; actions.classList.add('bulk-three'); actions.innerHTML = ''; actions.append(confirm, edit, del); };
