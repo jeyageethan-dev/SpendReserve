@@ -1,0 +1,1 @@
+import"./modulepreload-polyfill-B5Qt9EMX.js";import"./modulepreload-polyfill-B5Qt9EMX-uSfzhSoF.js";import{w as m}from"./legal-pages-BU8zGJxx-BRUm3IoI.js";/* empty css                                        */import"./theme-DcGn1oNy-BDUnoYzP.js";m("terms");
