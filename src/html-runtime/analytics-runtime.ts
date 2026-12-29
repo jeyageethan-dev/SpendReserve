@@ -207,7 +207,7 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
     const largestSubtitle = largest ? `${categoryName(largest)} · ${formatShortDate(largest.date, period)}` : 'No expense recorded';
     const retainedValue = retained === null ? '—' : `Rs ${retained.toFixed(2)}`;
     const retainedTone = retained === null ? '' : retained < 0 ? 'red' : 'green';
-    surface.innerHTML = `<h3>Spending insights</h3><div class="insights a8-insights-questions">${row('trend', 'Am I spending more?', previousExpense > 0 ? 'Compared to previous period.' : 'No previous-period spending data.', changeValue, changeTone)}${row('calendar', 'How often do I spend?', 'Days with recorded expenses.', `${spendingDays} / ${elapsedDays}`)}${row('bag', 'What was my biggest purchase?', largestSubtitle, largest ? money(largest.amount) : '—')}${row('wallet', 'How much am I keeping?', 'For every Rs 100 earned.', retainedValue, retainedTone)}</div>`;
+    surface.innerHTML = `<h3>Salary report</h3><div class="insights a8-insights-questions">${row('trend', 'Salary received', income > 0 ? 'Total income in this period.' : 'No salary received in this period.', money(income), income > 0 ? 'green' : '')}${row('calendar', 'Salary spent', 'Recorded expenses in this period.', money(totalExpense), totalExpense > 0 ? 'red' : '')}${row('bag', 'Largest expense', largestSubtitle, largest ? money(largest.amount) : '—')}${row('wallet', 'Salary remaining', 'Income minus recorded expenses.', retained === null ? '—' : money(income - totalExpense), retained === null ? '' : income - totalExpense < 0 ? 'red' : 'green')}</div>`;
   };
   const applyOverviewCopy = (period: Period) => {
     if (!latestProjection) return;
