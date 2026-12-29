@@ -479,9 +479,6 @@ const installDashboardAdapter = async () => {
     dialogObserver.disconnect();
     void engine.dispose();
   }, { once: true });
-  if (!comparisonMode && 'serviceWorker' in navigator && window.isSecureContext) {
-    void navigator.serviceWorker.register('/dashboard-sw.js').catch((error) => console.warn('Dashboard offline cache unavailable.', error));
-  }
   bridge.root.dataset.runtimeReady = 'true';
   bridge.root.dataset.runtimeRenderer = 'native-html';
 };

@@ -25,10 +25,36 @@
 // Bump the cache namespace whenever the production entry/bundle contract
 // changes. This forces browsers that previously cached the legacy shell to
 // install the current native workspace instead of rendering a blank shell.
-const SHELL_CACHE = 'spenddesk-shell-v4';
-const ASSET_CACHE = 'spenddesk-assets-v3';
+const SHELL_CACHE = 'spenddesk-shell-v3';
+const ASSET_CACHE = 'spenddesk-assets-v2';
 const KEEP_CACHES = [SHELL_CACHE, ASSET_CACHE];
 const SHELL_URLS = ['./', './index.html'];
+
+// Keep app-shell caching and native push in one registration. The old build
+// registered dashboard-sw.js at the same root scope, which could take control
+// of a fresh tab and serve an older shell indefinitely.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data?.text?.() || '' }; }
+  const title = data.title || 'SpendReserve';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: data.body || 'You have a new SpendReserve update.',
+    icon: '/SpendReserve/sr-light-padded.png',
+    badge: '/SpendReserve/sr-light-padded.png',
+    tag: data.tag || `spendreserve-${data.type || 'update'}`,
+    data: { url: data.url || '/SpendReserve/app/' },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = event.notification.data?.url || '/SpendReserve/app/';
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+    const existing = clients.find((client) => 'focus' in client);
+    if (existing) { existing.navigate(target); return existing.focus(); }
+    return self.clients.openWindow(target);
+  }));
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

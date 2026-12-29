@@ -1,8 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { stageClient } from './auth-stage';
-import { resolveWorkspaceAccess } from './stage-release-access';
-import { isProductionWorkspaceUrl, productionWorkspaceDestination, productionAuthenticationDestination } from './production-workspace';
+import { isProductionWorkspaceUrl, productionAuthenticationDestination } from './production-workspace';
 import '../index.css';
 
 const root = document.getElementById('root')!;
@@ -37,35 +35,6 @@ async function start() {
   if (authDestination && (here.hash || here.searchParams.has('code') || here.searchParams.has('error') || here.searchParams.has('error_code') || here.searchParams.has('type'))) {
     location.replace(authDestination.href);
     return;
-  }
-  try {
-    const client = stageClient();
-    const { data, error } = await client.auth.getSession();
-    if (error) throw error;
-    const owner = data.session?.user;
-    if (!owner) {
-      await mountApprovedWelcome();
-      return;
-    }
-    const destination = productionWorkspaceDestination(here);
-    if (destination) {
-      const access = await resolveWorkspaceAccess(owner, true, async () => {
-        const { data, error } = await client.functions.invoke('spenddesk-workspace-candidate', {
-          body: { action: 'capabilities' },
-        });
-        if (error) throw error;
-        return data;
-      }, async () => {
-        const { data, error } = await client.auth.getUser();
-        return error ? null : data.user?.id ?? null;
-      }, true);
-      if (access === 'candidate') {
-        location.replace(destination.href);
-        return;
-      }
-    }
-  } catch {
-    // Keep the approved public welcome screen available when session verification fails.
   }
   await mountApprovedWelcome();
 }

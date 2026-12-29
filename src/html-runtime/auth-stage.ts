@@ -95,6 +95,17 @@ export function projectStageWorkspace(user: Pick<User, 'id' | 'email' | 'user_me
 }
 export async function loadStageWorkspace(onInvalidated: () => void) {
   const c = stageClient();
+  const withTimeout = async <T>(promise: PromiseLike<T>, label: string, ms = 12000): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        Promise.resolve(promise),
+        new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms); }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
   let owner: string | undefined;
   let invalidated = false;
   const { data: { subscription } } = c.auth.onAuthStateChange((event, session) => {
@@ -103,16 +114,16 @@ export async function loadStageWorkspace(onInvalidated: () => void) {
     }
   });
   try {
-    const {data:sessionData,error:sessionLoadError}=await c.auth.getSession();
+    const {data:sessionData,error:sessionLoadError}=await withTimeout(c.auth.getSession(), 'Session check');
     if(sessionLoadError)throw sessionLoadError;
     if(!sessionData.session){subscription.unsubscribe();return null;}
-    const {data: {user}, error} = await c.auth.getUser();
+    const {data: {user}, error} = await withTimeout(c.auth.getUser(), 'Account check');
     if(error)throw error;
     if(!user||user.id!==sessionData.session.user.id){subscription.unsubscribe();return null;}
     owner = user.id;
-    const {data, error: readError} = await c.from('user_workspaces').select('workspace').eq('user_id', owner).maybeSingle();
+    const {data, error: readError} = await withTimeout(c.from('user_workspaces').select('workspace').eq('user_id', owner).maybeSingle(), 'Workspace load');
     if (readError) throw readError;
-    const {data: current, error: sessionError} = await c.auth.getUser();
+    const {data: current, error: sessionError} = await withTimeout(c.auth.getUser(), 'Workspace verification');
     if (invalidated || sessionError || current.user?.id !== owner) { subscription.unsubscribe(); return null; }
     const remote = (data?.workspace ?? null) as CloudWorkspace | null;
     const workspace = projectStageWorkspace(user, remote);

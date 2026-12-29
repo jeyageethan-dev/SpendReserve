@@ -223,6 +223,19 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
 }
 
 async function start() {
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    // Remove the previous root-scoped dashboard worker before the unified
+    // worker is installed. This prevents stale HTML/cache ownership across
+    // tabs and devices after the rollout.
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.filter(registration => /\/dashboard-sw\.js(?:\?|$)/.test(registration.active?.scriptURL || registration.scope)).map(registration => registration.unregister()));
+    if (import.meta.env.PROD) await navigator.serviceWorker.register('./sw.js', { scope: './' });
+  }
+  if (productionWorkspaceBuild &&
+      (!isProductionWorkspaceUrl(new URL(location.href)) ||
+        import.meta.env.VITE_WORKSPACE_CANDIDATE !== 'true')) {
+    throw Error('Production workspace entry is unavailable.');
+  }
   const stage = isAuthStage();
   let draft = isDraftStage();
   let draftLockUnavailable=false;

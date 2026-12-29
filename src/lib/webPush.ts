@@ -26,7 +26,7 @@ const browserName = () => {
 
 const getRegistration = async (): Promise<ServiceWorkerRegistration> => {
   const base = import.meta.env.BASE_URL || '/';
-  const swUrl = `${base.replace(/\/$/, '')}/dashboard-sw.js`;
+  const swUrl = `${base.replace(/\/$/, '')}/sw.js`;
   return navigator.serviceWorker.getRegistration(base) || navigator.serviceWorker.register(swUrl, { scope: base });
 };
 
