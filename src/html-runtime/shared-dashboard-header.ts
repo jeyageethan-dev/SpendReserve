@@ -1,6 +1,8 @@
 import './shared-dashboard-header.css';
 
-const logo = `<picture class="sr-brand-mark"><source media="(prefers-color-scheme: dark)" srcset="${import.meta.env.BASE_URL}sr-dark-padded.png"><img src="${import.meta.env.BASE_URL}sr-light-padded.png" alt="SpendReserve" width="24" height="24"></picture>`;
+// The shell uses the same responsive light/dark wordmark assets as the auth
+// header.  `reserve.css` swaps these classes to the correct theme asset.
+const logo = '<span class="sr-symbol" aria-hidden="true"></span>';
 const calendar = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M7 2v6M17 2v6M3 11h18"></path></svg>';
 const sync = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
 const navIcons: Record<string, string> = {
@@ -17,11 +19,11 @@ const todayLabel = () => {
   return `Today, ${String(today.getDate()).padStart(2, '0')} ${today.toLocaleDateString('en-GB', { month: 'short' })}`;
 };
 
-const headerMarkup = () => `<div class="row"><div class="logo">${logo}</div><b style="font-size:15px;margin-left:4px">SpendReserve</b></div><div class="row"><button type="button" class="plain" data-pop="calendar" aria-label="Calendar">${calendar}<span class="tiny desktoponly dateword">${todayLabel()}</span></button><button type="button" class="plain" data-pop="sync" aria-label="Sync"><span class="dot desktoponly dateword"></span><span class="tiny desktoponly dateword">Local</span>${sync}</button><button type="button" class="plain" data-pop="account" aria-label="Account"><div class="avatar">M</div></button></div>`;
+const headerMarkup = () => `<div class="row"><div class="logo sr-symbol">${logo}</div><b class="sr-name" style="margin-left:4px">SpendReserve</b></div><div class="row"><button type="button" class="plain" data-pop="calendar" aria-label="Calendar">${calendar}<span class="tiny desktoponly dateword">${todayLabel()}</span></button><button type="button" class="plain" data-pop="sync" aria-label="Sync"><span class="dot desktoponly dateword"></span><span class="tiny desktoponly dateword">Local</span>${sync}</button><button type="button" class="plain" data-pop="account" aria-label="Account"><div class="avatar">M</div></button></div>`;
 
 const sidebarMarkup = (activePage: SharedPage) => {
   const nav = (name: keyof typeof navIcons) => `<button type="button" class="nav ${name === activePage ? 'active' : ''}" data-page="${name}" title="${name}">${navIcons[name]}<span class="copy">${name}</span></button>`;
-  return `<div class="brand"><div class="logo">${logo}</div><span class="copy">SpendReserve</span></div><div class="group">OVERVIEW</div>${nav('Dashboard')}${nav('Transactions')}${nav('Analytics')}<div class="group">MONEY</div>${nav('Lend & Borrow')}<div class="group">WORKSPACE</div>${nav('Google Sheets')}${nav('Settings')}<button type="button" class="profile" data-pop="account"><div class="avatar">M</div><div class="copy"><b>My Wallet</b><div class="tiny">Personal account</div></div><svg class="ns-profile-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
+  return `<div class="brand"><div class="logo sr-symbol">${logo}</div><span class="copy sr-name">SpendReserve</span></div><div class="group">OVERVIEW</div>${nav('Dashboard')}${nav('Transactions')}${nav('Analytics')}<div class="group">MONEY</div>${nav('Lend & Borrow')}<div class="group">WORKSPACE</div>${nav('Google Sheets')}${nav('Settings')}<button type="button" class="profile" data-pop="account"><div class="avatar">M</div><div class="copy"><b>My Wallet</b><div class="tiny">Personal account</div></div><svg class="ns-profile-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
 };
 
 const bottomMarkup = (activePage: SharedPage) => {
