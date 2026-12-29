@@ -152,6 +152,8 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     // and its complete End-Money & Runway layout.  Do not manufacture a third
     // layout here; that was the visual regression introduced in 9C.3.1.
     const panel = $('[data-dialog="Monthly budget"]')?.closest('.panel');
+    // Keep budget editing in Settings; remove the duplicate runway card from the dashboard.
+    if(panel){ panel.remove(); }
     if(panel && panel.querySelector('.healthgrid')){
       const values=panel.querySelectorAll<HTMLElement>('.healthgrid .value');
       if(budget>0){numbers.set('remaining',values[0],remaining,money);numbers.set('runway',values[1],Math.max(0,remaining)/Math.max(1,days),money);} else values.forEach(n=>{n.textContent='—';n.removeAttribute('data-authoritative-value');});
