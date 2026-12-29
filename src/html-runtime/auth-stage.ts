@@ -45,17 +45,10 @@ export async function enterStageShell() {
   const client = stageClient();
   const {data,error} = await client.auth.getSession();
   if (error || !data.session) throw Error('Authentication session unavailable');
-  const owner = data.session.user;
-  const access = await resolveWorkspaceAccess(owner, import.meta.env.VITE_WORKSPACE_CANDIDATE === 'true', async () => {
-    const {data,error}=await client.functions.invoke('spenddesk-workspace-candidate',{body:{action:'capabilities'}});
-    if(error)throw error;
-    return data;
-  }, async () => {
-    const {data,error}=await client.auth.getUser();
-    return error?null:data.user?.id??null;
-  }, true);
-  if(access==='candidate') location.replace(stageUrl('shell').href);
-  else location.replace(productionWorkspaceRoot+'?workspace=legacy');
+  // The app shell has its own verified workspace loader and CAS-save fallback.
+  // Do not send a valid session to the legacy/blank route just because an
+  // optional rollout capability probe is temporarily unavailable.
+  location.replace(stageUrl('shell').href);
 }
 export const enterStageAuth = () => location.replace(stageUrl('auth').href);
 export const stageAuthRedirect = (reset = false) => productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('auth', reset).href;

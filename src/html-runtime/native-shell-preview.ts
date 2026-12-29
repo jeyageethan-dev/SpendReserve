@@ -5,7 +5,7 @@ import { resolveWorkspaceAccess, canUseQAIntegrations, isQAIdentity, type Worksp
 import { readOnlySettingsAction, verifiedSignInMethod, validDateFormat, formatRecordDate, displayRecordDate } from './stage-settings-access';
 import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync, ledgerSaveDelay } from './stage-auto-sync';
-import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
+import { StagePersistence, supabaseStageTransport, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, openTabDraft, type StorageLike, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
@@ -231,9 +231,7 @@ async function start() {
     await Promise.all(registrations.filter(registration => /\/dashboard-sw\.js(?:\?|$)/.test(registration.active?.scriptURL || registration.scope)).map(registration => registration.unregister()));
     if (import.meta.env.PROD) await navigator.serviceWorker.register('./sw.js', { scope: './' });
   }
-  if (productionWorkspaceBuild &&
-      (!isProductionWorkspaceUrl(new URL(location.href)) ||
-        import.meta.env.VITE_WORKSPACE_CANDIDATE !== 'true')) {
+  if (productionWorkspaceBuild && !isProductionWorkspaceUrl(new URL(location.href))) {
     throw Error('Production workspace entry is unavailable.');
   }
   const stage = isAuthStage();
@@ -285,8 +283,12 @@ async function start() {
           const {data,error}=await stageClient().functions.invoke(candidateEndpoint,{body:{action:'capabilities'}});
           if(error)throw error;return data;
         },async()=>{const {data,error}=await stageClient().auth.getUser();if(error)throw error;return data.user?.id||null;},qaCandidate || productionWorkspaceBuild);
-        if(productionWorkspaceBuild&&workspaceAccess!=='candidate')throw Error('Production workspace enrollment is unavailable.');
+        // The capability probe is an optional rollout gate, never a reason to
+        // blank the authenticated app. Production falls back to the existing
+        // account-scoped CAS RPC when the candidate edge function is delayed,
+        // unavailable, or returns an older capability shape.
         if(workspaceAccess!=='local')workspaceSave=new StagePersistence(loaded.user,loaded.remote,workspaceAccess==='qa'?validatedQAStageTransport():validatedWorkspaceCandidateTransport(candidateEndpoint));
+        else if(productionWorkspaceBuild)workspaceSave=new StagePersistence(loaded.user,loaded.remote,supabaseStageTransport());
         if(stageInvalidated){releaseLock?.();return;}
         if(workspaceSave&&journal.legacyConflict){
           try{journal=journal.recoverLegacyConflict();legacyRecovered=true;}catch{/* Preserve the original draft if recovery storage is unavailable. */}
@@ -295,11 +297,18 @@ async function start() {
         engine.workspace.setStageJournal(w=>journal!.save(w));
         if(journal.hasDraft)engine.workspace.markDraftChanged();
         if(journal.conflict)engine.workspace.lockStageDraft(true);
-      }catch(error){releaseLock?.();loaded.dispose();throw error;}
+      }catch(error){
+        // A stale/corrupt local draft must not take down the whole app. Keep
+        // the verified cloud snapshot available in read-only mode and retain
+        // the local bytes for explicit recovery/export instead of deleting it.
+        console.warn('Local draft unavailable; opening verified cloud workspace read-only.', error);
+        releaseLock?.();releaseLock=undefined;journal=undefined;workspaceSave=undefined;draft=false;draftLockUnavailable=true;
+      }
       // Navigation does not grant write access; the stage action boundary below handles writes.
       roots.integrations.inert=false;roots.settings.inert=false;
       document.addEventListener('click',event=>{const t=event.target as Element;if(t.closest('#ns-route-host [data-pop="account"], #ns-route-host [data-pop="sync"]')){event.preventDefault();event.stopImmediatePropagation();}},true);
-    } else {stageBaseHash=await snapshotHash(loaded.remote);engine.workspace.initializeReadOnly(loaded.user,loaded.workspace,loaded.remote);Object.values(roots).forEach(root=>root.inert=true);roots.settings.inert=false;roots.integrations.inert=false;}
+    }
+    if(!draft){stageBaseHash=await snapshotHash(loaded.remote);engine.workspace.initializeReadOnly(loaded.user,loaded.workspace,loaded.remote);Object.values(roots).forEach(root=>root.inert=true);roots.settings.inert=false;roots.integrations.inert=false;}
     window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   } else if(new URLSearchParams(location.search).get('demo')==='1') {
     // Explicit demo always uses guest scope, even if the legacy app has a session.
