@@ -139,15 +139,7 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
     const date = asDate(projectionAnchor);
     label.textContent = period === 'Day' ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : period === 'Week' ? `Week of ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : period === 'Month' ? date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : String(date.getFullYear());
   };
-  // Classic Analytics is the single source of truth. The temporary compact
-  // analytics panel used during the migration must stay disabled; otherwise it
-  // is inserted before the classic cards and makes the page look duplicated.
   const renderSimpleAnalytics=()=>{
-    const stale=root.querySelector<HTMLElement>('.a8-simple-analytics');
-    stale?.remove();
-    root.querySelector('.inner')?.classList.remove('a8-simple-active');
-    return;
-    /*
     const inner=root.querySelector<HTMLElement>('.inner'),workspace=engine.store.getState().workspace;if(!inner||!workspace)return;
     if(inner.classList.contains('sd-salary-view')){inner.classList.remove('a8-simple-active');inner.querySelector('.a8-simple-analytics')?.remove();return;}
     inner.classList.add('a8-simple-active');
@@ -181,7 +173,6 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
     const recordsMarkup=records.length?records.slice(0,12).map(row=>{const transfer=row.salaryMovement==='withdraw',received=isIncome(row);return`<div class="a8-simple-record"><span class="${transfer?'transfer':received?'income':'expense'}" aria-hidden="true"></span><div><b>${escapeHtml(row.notes.trim()||row.category)}</b><small>${transfer?'Bank → Cash transfer':received?'Money received':row.paymentMethod==='Card'?'Card spending':'Cash spending'} · ${asDate(row.date).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</small></div><strong>${money(row.amount)}</strong></div>`;}).join(''):'<p class="a8-simple-empty">No transactions recorded for this period.</p>';
     const periodLabels:Record<Period,string>={Day:'Today',Week:'This week',Month:'This month',Year:'This year'};
     panel.innerHTML=`<div class="a8-simple-toolbar"><div class="a8-simple-segment" role="group" aria-label="Money source">${sourceControls.map(value=>`<button type="button" data-a8-source="${value}" aria-pressed="${salaryFilter===value}">${value==='All'?'All money':value}</button>`).join('')}</div><div class="a8-simple-segment" role="group" aria-label="Analytics period">${(['Day','Week','Month','Year'] as Period[]).map(value=>`<button type="button" data-a8-simple-period="${value}" aria-pressed="${selectedPeriod===value}">${periodLabels[value]}</button>`).join('')}</div></div><div class="a8-simple-period-copy"><div><span>Selected period</span><b>${escapeHtml(periodLabel)}</b></div>${index>=0?'<button type="button" data-a8-clear-bucket>Show full period</button>':''}</div><section class="a8-simple-summary" aria-label="Period summary">${summaryCards}</section><section class="surface a8-simple-trends"><div class="a8-simple-title"><div><h3>Income and expenses</h3><p>Select a bar to update every section below.</p></div><span>LKR</span></div><div class="a8-simple-chart" style="--a8-columns:${chart.length}">${bars}</div><div class="a8-simple-legend"><span><i class="income"></i>Income</span><span><i class="expense"></i>Expenses</span></div>${selection}</section><div class="a8-simple-grid"><section class="surface"><h3>Payment breakdown</h3><div class="a8-simple-list-row"><div><b>Cash spending</b><small>${cash.length} transaction${cash.length===1?'':'s'}</small></div><strong>${money(salarySummary?.cashSpent??cashSpent)}</strong></div><div class="a8-simple-list-row"><div><b>Card spending</b><small>${card.length} transaction${card.length===1?'':'s'}</small></div><strong>${money(salarySummary?.cardSpent??cardSpent)}</strong></div>${salaryFilter==='Salary'?`<div class="a8-simple-list-row"><div><b>Bank → cash transfers</b><small>Internal movement · not income</small></div><strong>${money(salarySummary?.withdrawn??transfers)}</strong></div>`:''}</section><section class="surface"><h3>Spending by category</h3>${categoriesMarkup}</section></div><section class="surface a8-simple-records"><div class="a8-simple-title"><div><h3>Transactions</h3><p>${escapeHtml(periodLabel)}</p></div><span>${records.length} record${records.length===1?'':'s'}</span></div>${recordsMarkup}</section>`;
-    */
   };
   const applyInsightCopy = (period: Period) => {
     if (!latestProjection) return;
@@ -309,7 +300,10 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
     bridge.setData(latestProjection.data, latestProjection.activities);
     const period = activePeriod();
     syncP13(period);
-    applyPeriodCopy(period); applyOverviewCopy(period); applyInsightCopy(period); decorateChrome(); decorateDesktopAnalyticsLayout(); attachMotionHooks(); renderSimpleAnalytics();
+    applyPeriodCopy(period); applyOverviewCopy(period); applyInsightCopy(period); decorateChrome(); decorateDesktopAnalyticsLayout(); attachMotionHooks();
+    // The persistent shell uses the approved classic layout. Keep the compact
+    // migration renderer available for its standalone preview/tests only.
+    if (!options.persistentShell) renderSimpleAnalytics();
   };
   const setViewport = () => { bridge.setDevice(device()); window.setTimeout(sync, 0); };
   const setTheme = (preference = readThemePreference()) => { bridge.setTheme(resolveTheme(preference)); window.setTimeout(sync, 0); };
