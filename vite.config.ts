@@ -407,7 +407,7 @@ const nativeStageDevEntry = {name:'spenddesk-stage-dev-entry',configureServer(se
 // every browser and installed shortcut on the same SpendReserve icon.
 const nativeShellFavicon = { name: 'spenddesk-native-shell-favicon', transformIndexHtml: { order: 'post' as const, handler(html: string, context: { path: string }) {
   if (!context.path.endsWith('/app/index.html') && !context.path.endsWith('/native-shell-preview.html')) return html;
-  return html.replace('<title>SpendDesk</title>', '<link rel="icon" type="image/png" href="./sr-light.png"><link rel="apple-touch-icon" href="./sr-light.png"><meta name="application-name" content="SpendReserve"><title>SpendReserve</title>');
+  return html.replace('<title>SpendDesk</title>', '<link rel="icon" type="image/png" href="./sr-light-padded.png?v=2"><link rel="apple-touch-icon" href="./sr-light-padded.png?v=2"><meta name="application-name" content="SpendReserve"><title>SpendReserve</title>');
 }}};
 const releaseRehearsalEntry = {
   name: 'spenddesk-release-rehearsal-entry',
