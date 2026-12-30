@@ -1,12 +1,16 @@
 import type { Transaction } from '../types/finance';
 
 const header='id,date,time,type,category,amount,paymentMethod,notes,salarySource';
-function quote(s:string) {
+export function quote(s:string) {
   return '"'+(/^[\s]*[=+@\-]|^[\t\r\n']/.test(s)?"'":"")+s.replace(/"/g,'""')+'"';
 }
-export function exportCsv(rows:Transaction[]) {
+export const columns=header.split(",");
+export function tabular(rows:Transaction[]) {
   const plain=rows.filter(t=>!t.salaryPrincipalId&&!t.salaryMovement&&!t.isCarryForward&&t.salaryCashAmount===undefined&&!t.receiptImage&&!t.receiptMetadata);
-  const lines=plain.map(t=>[t.id,t.date,t.time||'',t.type,t.category,String(t.amount),t.paymentMethod,t.notes||'',t.salarySource||''].map(quote).join(','));
+  return plain.map(t=>[t.id,t.date,t.time||'',t.type,t.category,String(t.amount),t.paymentMethod,t.notes||'',t.salarySource||'']);
+}
+export function exportCsv(rows:Transaction[]){
+  const lines=tabular(rows).map(row=>row.map(quote).join(','));
   return {count:lines.length,body:[header,...lines].join('\r\n')};
 }
 export function importCsv(raw:string,existing:Transaction[]) {

@@ -1,3 +1,4 @@
+import {spreadsheet,readWorkbook,printStatement} from './settings-files';
 import {importCsv,exportCsv} from './settings-csv';
 import {draftKey} from './stage-offline';
 import {clearScopedWorkspaceData} from '../lib/storage';
@@ -419,6 +420,13 @@ async function start() {
   const projectVerifiedIntegrations = (state: any, verifiedHash=stageBaseHash) => {
     if(stageInvalidated)return;
     const host=roots.settings.querySelector<HTMLElement>('#sc1');
+    if(host){
+      const stamp=state.drive?.confirmedAt;
+      const date=stamp?new Date(stamp):null;
+      host.dataset.lastbackup=state.google!=='connected'?'Not connected':state.drive?.state==='review'?'Needs review':state.drive?.available!==true?'None yet':date&&Number.isFinite(date.getTime())?date.toLocaleString():'Time unavailable';
+      const stampNode=host.querySelector('[data-service="lastbackup"]');
+      if(stampNode&&stampNode.textContent!==host.dataset.lastbackup)stampNode.textContent=host.dataset.lastbackup;
+    }
     if(host){
       const status={sheets:state.sheets?.configured===true,drive:state.google==='connected'&&state.drive?.state==='ready',telegram:state.telegram?.linked===true};
       for(const [name,connected] of Object.entries(status)){
@@ -1142,7 +1150,7 @@ async function start() {
       },true);
       let backupPassword:string|null=null,backupDue=Infinity,backupTimer:number|undefined;
       let backupPlan:SessionSchedule={mode:'Daily',time:'02:00',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,day:'Monday',monthday:'1'};
-      const showBackupSchedule=()=>integrations.setSessionBackup({...backupPlan,mode:backupPassword===null?'Manual':backupPlan.mode,enabled:backupPassword!==null,next:backupPassword===null?'Not scheduled':new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue)});
+      const showBackupSchedule=()=>{const host=roots.settings.querySelector<HTMLElement>("#sc1");if(host)host.dataset.cadence=backupPassword===null?"Off":backupPlan.mode;return integrations.setSessionBackup({...backupPlan,mode:backupPassword===null?'Manual':backupPlan.mode,enabled:backupPassword!==null,next:backupPassword===null?'Not scheduled':new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue)});};
       const stopBackupSchedule=(render=true)=>{backupPassword=null;backupDue=Infinity;if(backupTimer!==undefined)window.clearInterval(backupTimer);backupTimer=undefined;if(render&&!stageInvalidated)showBackupSchedule();};
       window.addEventListener('pagehide',()=>stopBackupSchedule(false),{once:true});
       const uploadEncryptedDriveBackup=async(pass:string,network?:'any'|'wifi',automatic=false)=>{
@@ -1306,24 +1314,28 @@ async function start() {
         }
         feedback('This setting is not connected yet.','warning');
       };
-      const transferCsv=async(importing:boolean)=>{
+      const transferCsv=async(action:string)=>{
+        const importing=action.endsWith('import'),excel=action.startsWith('xlsx');
         requireClean();
         const hash=stageBaseHash;
         const before=current();
         if(!importing){
+          if(action==='pdfexport'){printStatement(before.transactions,engine.store.getState().settings.currency);return}
           const {body,count}=exportCsv(before.transactions);
-          const url=URL.createObjectURL(new Blob([body],{type:'text/csv;charset=utf-8'}));
-          const link=document.createElement('a');link.href=url;link.download='SpendReserve-transactions.csv';link.click();
+          const blob=excel?await spreadsheet(before.transactions):new Blob([body],{type:'text/csv;charset=utf-8'});
+          requireClean();if(hash!==stageBaseHash)return;
+          const url=URL.createObjectURL(blob);
+          const link=document.createElement('a');link.href=url;link.download='SpendReserve-transactions.'+(excel?'xlsx':'csv');link.click();
           setTimeout(()=>URL.revokeObjectURL(url),1500);
           feedback(count+' transactions exported. '+(before.transactions.length-count)+' special records excluded.','info');
           return;
         }
-        const input=document.createElement('input');input.type='file';input.accept='.csv,text/csv';
+        const input=document.createElement('input');input.type='file';input.accept=excel?'.xlsx':'.csv,text/csv';
         input.onchange=async()=>{
           try{
             const file=input.files?.[0];if(!file)return;
             if(file.size>2000000)throw Error('File exceeds 2 MB.');
-            const {rows,skipped}=importCsv(await file.text(),before.transactions);
+            const {rows,skipped}=importCsv(excel?await readWorkbook(file):await file.text(),before.transactions);
             if(!rows.length){feedback('No new transactions to add.','info');return}
             const next={transactions:[...before.transactions,...rows],lendItems:before.lendItems};
             validateStageLedger(before,next);
@@ -1333,7 +1345,7 @@ async function start() {
             if(hash!==stageBaseHash||!sameSnapshot(before.transactions,current().transactions)||!sameSnapshot(before.lendItems,current().lendItems))throw Error();
             engine.workspace.persistStageRows(next.transactions,next.lendItems);engine.workspace.markDraftChanged();
             feedback('Transactions imported. Normal sync checks apply.','info');
-          }catch{feedback('Import stopped. Check the CSV format, file size and sync status.','warning')}
+          }catch{feedback('Import stopped. Check the file format, file size and sync status.','warning')}
         };
         input.click();
       };
@@ -1349,10 +1361,22 @@ async function start() {
         const action=b.dataset.a||b.dataset.act||'';
         if(root===roots.settings){
           if(['go:notifications','go:transfer','localclear','pushdevice','pushtest','pushpref:0','pushpref:1','pushpref:2'].includes(action)||b.matches('[data-sd-clear-confirm],[data-sd-clear-cancel]'))return;
-          if(action==='csvimport'||action==='csvexport'){stop(event);void transferCsv(action==='csvimport').catch(()=>feedback('Save pending changes and reconnect before transferring records.','warning'));return;}
-          if(['service:sheets','service:drive','service:telegram'].includes(action)){
-            stop(event);setActive('integrations',true,true);
-            window.__spendDeskIntegrationsC1?.restorePage(action.slice(8));return;
+          if(['csvimport','csvexport','xlsximport','xlsxexport','pdfexport'].includes(action)){stop(event);void transferCsv(action).catch(()=>feedback(action==='pdfexport'?'Check sync status and allow pop-ups to print.':'Save pending changes and reconnect before transferring records.','warning'));return;}
+          if(action==='cloudbackup'){
+            stop(event);
+            if(roots.settings.querySelector<HTMLElement>('#sc1')?.dataset.drive!=='Connected'){feedback('Connect Google Drive first.','info');return}
+            openTool('Backup to Google Drive',b);return;
+          }
+          if(['service:sheets','service:drive','service:telegram','service:schedule','service:history'].includes(action)){
+            stop(event);
+            const destination=action.slice(8);
+            if(['history','schedule'].includes(destination)&&roots.settings.querySelector<HTMLElement>('#sc1')?.dataset.drive!=='Connected'){feedback('Connect Google Drive first.','info');return}
+            setActive('integrations',true,true);
+            restoreNativeLocation('integrations',destination);
+            const url=new URL(location.href);
+            url.searchParams.set('sub',destination);
+            history.replaceState({...history.state,sub:destination,serviceEntry:true,subDepth:0},'',url);
+            return;
           }
           if(action==='go:integrations'){stop(event);setActive('integrations',true,true);return;}
           if(action==='signout'){stop(event);void signOut();return;}
@@ -1671,6 +1695,19 @@ async function start() {
     roots[active].querySelectorAll('.toast,.sd5-notification,.sd-native-toast').forEach(node=>node.remove());
     dismissActivePopovers(roots[active]);
       const sourceBack = roots[active].querySelector<HTMLElement>('.main > header .back');
+      if(active==='integrations'&&integrationsFromSettings&&subpageHistoryDepth.integrations===0){
+        if(history.state?.serviceEntry||history.state?.fromSettings)history.back();
+        else{
+          const sub=new URL(location.href).searchParams.get('sub')||'';
+          setActive('settings',true);
+          if(['drive','history','schedule'].includes(sub)){
+            restoreNativeLocation('settings','data');
+            const url=new URL(location.href);url.searchParams.set('sub','data');
+            history.replaceState({...history.state,sub:'data'},'',url);
+          }
+        }
+        return;
+      }
       if (sourceBack) {
         if (subpageHistoryDepth[active] > 0 && Number(history.state?.subDepth ?? 0) > 0) {
           history.back();
@@ -1682,9 +1719,7 @@ async function start() {
             renderSubpageHeader();
           });
         }
-      } else if (active === 'integrations' && integrationsFromSettings) {
-        if (history.state?.fromSettings) history.back();
-        else setActive('settings', true);
+
       } else if (active === 'settings') {
         setActive(lastNonSettingsRoute, true);
       }
