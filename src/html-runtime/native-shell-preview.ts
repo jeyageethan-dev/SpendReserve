@@ -1189,13 +1189,14 @@ async function start() {
         if(!backupNetworkEligible(network,reportedBackupNetwork()))throw Error('Network condition not met');
         const v=await deliveryInvoke('drive_upload',{expectedHash:hash,backup:data,automatic});if(v.uploaded!==true)throw Error('Upload not confirmed');
         await refreshDelivery();
+        if(productionWorkspaceBuild)void stageClient().functions.invoke('send-web-push',{body:{type:'backup_success',tag:hash}}).catch(()=>{});
       };
       const tickBackup=async()=>{
         if(stageInvalidated){stopBackupSchedule(false);return;}
         if(backupPassword===null||backupTick(Date.now(),backupDue,clean()&&backupNetworkEligible(backupPlan.network,reportedBackupNetwork()),qaToolsBusy||!!document.querySelector('dialog[open]'))!=='run')return;
         qaToolsBusy=true;const pass=backupPassword;
         try{await uploadEncryptedDriveBackup(pass,backupPlan.network,true);if(backupPassword!==null&&!stageInvalidated){backupDue=nextScheduledBackupAt(Date.now(),backupPlan);showBackupSchedule();feedback('Scheduled encrypted Drive backup uploaded.','success');}}
-        catch{if(productionWorkspaceBuild)void stageClient().functions.invoke('send-web-push',{body:{type:'backup'}}).catch(()=>{});stopBackupSchedule();feedback('Automatic backup paused: upload not confirmed. Check Drive status before enabling again.','warning');}
+        catch{if(productionWorkspaceBuild)void stageClient().functions.invoke('send-web-push',{body:{type:'backup_failure',tag:stageBaseHash||'backup'}}).catch(()=>{});stopBackupSchedule();feedback('Automatic backup paused: upload not confirmed. Check Drive status before enabling again.','warning');}
         finally{qaToolsBusy=false;}
       };
       addTool('Automatic backup',async()=>{
