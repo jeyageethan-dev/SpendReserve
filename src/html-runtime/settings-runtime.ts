@@ -51,6 +51,7 @@ export type SettingsRuntimeOptions = {
   engine?: SpendDeskApplicationEngine;
   persistentShell?: boolean;
   stageMode?: boolean;
+  clearDevice?:()=>Promise<void>;
   signInMethod?: VerifiedSignInMethod;
   dateFormat?: DateFormat;
   onContextualAdd?: (action: 'cash-in' | 'expense' | 'bank-sms') => void;
@@ -67,126 +68,50 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
   const abort = new AbortController();
   let nativePushStatus: NativePushStatus | null = null;
 
-  const syncNativePushCard = async (refresh = false) => {
-    if (bridge.snapshot().page !== 'settings') return;
-    const main = root.querySelector<HTMLElement>('.app > .main > main');
-    if (!main) return;
-    let card = main.querySelector<HTMLElement>('[data-sd-native-push-card]');
-    if (!card) {
-      card = document.createElement('div');
-      card.dataset.sdNativePushCard = 'true';
-      card.className = 'group';
-      card.style.marginTop = '10px';
-      card.innerHTML = `<button type="button" class="entry" data-sd-native-push>
-        <span aria-hidden="true" style="font-size:18px">🔔</span>
-        <span class="grow"><strong>Native notifications</strong><span class="muted" data-sd-native-push-copy style="display:block">Checking this device…</span></span>
-        <span class="muted" data-sd-native-push-state>›</span>
-      </button>`;
-      main.append(card);
+  const choices=[true,true,true];
+  const prefs='/SpendReserve/notifications/preferences';
+  const setText=(node:Element|null,value:string)=>{if(node&&node.textContent!==value)node.textContent=value};
+  const syncNativePushCard=async(refresh=false)=>{
+    const state=root.querySelector<HTMLElement>('[data-sr-push]');
+    if(!state||(!refresh&&state.dataset.checked))return;
+    state.dataset.checked='yes';
+    const result=await getNativePushStatus().catch(()=>null);
+    if(!state.isConnected||abort.signal.aborted)return;
+    nativePushStatus=result;
+    const label=!result?'Unavailable':!result.supported?'Unsupported':!result.configured?'Setup required':result.permission==='denied'?'Blocked':result.subscribed?'On':'Off';
+    setText(state,label);
+    const info=root.querySelector('[data-push-info]');
+    if(!info)return;
+    setText(info,label==='Setup required'?'Web push needs a server key. Telegram alerts are available under Connected services.':label==='Blocked'?'Allow notifications in your browser settings.':label==='Unsupported'?'This browser does not support web push. On iPhone, open from the Home Screen.':'Alert filters apply to incoming notifications on this device. Sound depends on system settings.');
+    for(const action of ['pushdevice','pushtest']){
+      const button=root.querySelector<HTMLButtonElement>('[data-a="'+action+'"]');
+      if(button)button.disabled=label!=='On'&&(action==='pushtest'||label!=='Off');
     }
-    if (!refresh && card.dataset.statusRequested) return;
-    card.dataset.statusRequested = 'true';
-    const result = await getNativePushStatus().catch(() => null);
-    if (!card.isConnected || abort.signal.aborted) return;
-    nativePushStatus = result;
-    const copy = card.querySelector<HTMLElement>('[data-sd-native-push-copy]');
-    const state = card.querySelector<HTMLElement>('[data-sd-native-push-state]');
-    if (!nativePushStatus?.supported) {
-      if (copy) copy.textContent = 'Not supported in this browser';
-      if (state) state.textContent = '—';
-    } else if (!nativePushStatus.configured) {
-      if (copy) copy.textContent = 'Push service is being configured';
-      if (state) state.textContent = '—';
-    } else if (nativePushStatus.subscribed) {
-      if (copy) copy.textContent = 'Enabled on this device';
-      if (state) state.textContent = 'On';
-    } else {
-      if (copy) copy.textContent = 'Enable transaction and reminder alerts';
-      if (state) state.textContent = '›';
-    }
+    try{
+      const response=await (await caches.open('sr-alert-options-v1')).match(prefs);
+      if(response)choices.splice(0,3,...(await response.json()).slice(0,3));
+      choices.forEach((value,i)=>setText(root.querySelector('[data-choice="'+i+'"]'),value?'On':'Off'));
+    }catch{setText(info,'Device settings storage is unavailable.')}
+    const devices=root.querySelector('[data-devices] .note');
+    try{
+      const id=engine.store.getState().identity.userId;
+      if(!id||!options.stageMode)throw Error();
+      const {data,error}=await getSupabase().from('web_push_subscriptions').select('browser,platform').eq('user_id',id).eq('enabled',true).limit(30);
+      if(error)throw error;
+      setText(devices,data?.map(d=>[d.browser,d.platform].filter(Boolean).join(' · ')).join(', ')||'No registered devices');
+    }catch{setText(devices,'Device list unavailable')}
   };
-
-  const refineSettingsUi = () => {
-    const main = root.querySelector<HTMLElement>('.app > .main > main');
-    if (!main) return;
-    const page = bridge.snapshot().page;
-
-    // Keep all notification controls in Preferences instead of appending the
-    // card after the footer. This makes the setting discoverable and keeps the
-    // Settings page ordered like a native settings screen.
-    if (page === 'settings') {
-      const notificationCard = main.querySelector<HTMLElement>('[data-sd-native-push-card]');
-      const labels = [...main.querySelectorAll<HTMLElement>(':scope > .label')];
-      const dataLabel = labels.find(label => label.textContent?.trim() === 'Data');
-      if (notificationCard) {
-        let notificationLabel = main.querySelector<HTMLElement>('[data-sd-notification-label]');
-        if (!notificationLabel) {
-          notificationLabel = document.createElement('div');
-          notificationLabel.className = 'label';
-          notificationLabel.dataset.sdNotificationLabel = 'true';
-          notificationLabel.textContent = 'Notifications';
-        }
-        if (dataLabel) {
-          if (notificationCard.nextElementSibling !== dataLabel || notificationLabel.nextElementSibling !== notificationCard)
-            dataLabel.before(notificationLabel, notificationCard);
-        } else if (main.firstElementChild !== notificationLabel || notificationLabel.nextElementSibling !== notificationCard) {
-          main.prepend(notificationLabel, notificationCard);
-        }
-      }
-
-      const importRow = [...main.querySelectorAll<HTMLElement>('.entry')]
-        .find(row => row.textContent?.trim().startsWith('Import & export'));
-      if (importRow) {
-        const text = importRow.querySelector('.grow, span');
-        if (text) text.childNodes.forEach(node => { if (node.nodeType === Node.TEXT_NODE && node.textContent?.includes('Import & export')) node.textContent = 'Backup & restore'; });
-      }
-
-      // Destructive cleanup is intentionally below sign-out and requires the
-      // existing RESET confirmation dialog. It only clears local workspace
-      // data, never the account or cloud backups.
-      if (!main.querySelector('[data-sd-settings-clear]')) {
-        const signout = [...main.querySelectorAll<HTMLElement>('.group')]
-          .find(group => group.querySelector('[data-a="signout"]'));
-        if (signout) {
-          const label = document.createElement('div');
-          label.className = 'label';
-          label.textContent = 'Privacy';
-          const group = document.createElement('div');
-          group.className = 'group';
-          group.innerHTML = `<button type="button" class="entry danger" data-sd-settings-clear>
-            <span><strong>Delete all local data</strong><small>Remove this device's records and preferences</small></span><span aria-hidden="true">›</span>
-          </button>`;
-          signout.after(label, group);
-        }
-      }
-    }
-
-    if (page === 'data') {
-      const title = main.querySelector('h1');
-      if (title && title.textContent !== 'Backup & restore') title.textContent = 'Backup & restore';
-      const rows = [...main.querySelectorAll<HTMLElement>('.entry')];
-      const exportRow = rows.find(row => row.textContent?.includes('Export data'));
-      const importRow = rows.find(row => row.textContent?.includes('Import data'));
-      if (exportRow) {
-        exportRow.innerHTML = exportRow.innerHTML.replace('Export data', 'Create backup').replace('Download an encrypted ledger backup', 'Download a secure copy of your records');
-      }
-      if (importRow) {
-        importRow.innerHTML = importRow.innerHTML.replace('Import data', 'Restore backup').replace('Restore from a backup file', 'Replace your records from a backup file');
-      }
-    }
-  };
-
   const openClearDataDialog = () => {
     const app = root.querySelector<HTMLElement>('.app');
     if (!app || app.querySelector('.sd-clear-data-overlay')) return;
-    const trigger = root.querySelector<HTMLElement>('[data-sd-clear-data]');
+    const trigger = root.querySelector<HTMLElement>('[data-a="localclear"]');
     const layer = document.createElement('div');
     layer.className = 'overlay sd-clear-data-overlay';
     layer.setAttribute('role', 'presentation');
     layer.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="sd-clear-title">
       <h3 id="sd-clear-title">Clear all local data?</h3>
       <ul class="sd-clear-points">
-        <li>Removes local transactions, lending records, budget, and custom categories</li>
+        <li>${options.stageMode?'Clears local workspace preferences and records for this account and signs out here. Unsynced drafts must be saved first.':'Removes local transactions, lending records, budget, and custom categories'}</li>
         <li>Cloud backups and other accounts are not affected</li>
         <li>Type <strong>RESET</strong> below to confirm</li>
       </ul>
@@ -220,6 +145,17 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       if (target.closest('[data-sd-clear-confirm]') && !confirmBtn.disabled) {
         confirmBtn.disabled = true;
         clearSignatureToast();
+        if(options.stageMode){
+          try{
+            if(!options.clearDevice)throw Error();
+            await options.clearDevice();
+          }catch{
+            confirmBtn.disabled=false;
+            const hint=layer.querySelector('label');
+            if(hint)hint.textContent='Could not finish. Save pending drafts in all tabs and check your connection.';
+          }
+          return;
+        }
         await engine.workspace.clearLocalData();
         close(false);
         project();
@@ -267,7 +203,10 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
         <p class="privacy sd-privacy-note"><span aria-hidden="true">✓</span><span>Your data stays in your personal workspace. Clearing data requires confirmation.</span></p>`;
     }
     void syncNativePushCard();
-    refineSettingsUi();
+    root.querySelectorAll<HTMLElement>('[data-service]').forEach(node=>{
+      const value=root.dataset[node.dataset.service!];
+      if(value)setText(node,value);
+    });
     const catDialog=root.querySelector<HTMLElement>('.dialog[aria-label="New category"]');
     if(catDialog&&!catDialog.classList.contains('sd-category-dialog')){catDialog.classList.add('sd-category-dialog');if(innerWidth>620){catDialog.style.setProperty('width','360px','important');catDialog.style.setProperty('max-width','360px','important');catDialog.style.setProperty('min-width','0','important');}const name=catDialog.querySelector<HTMLInputElement>('#scname');if(name)name.placeholder='Enter category name';const add=catDialog.querySelector('[data-a="save"]');if(add)add.textContent='Add category';const typeLabel=Array.from(catDialog.querySelectorAll<HTMLElement>('.muted')).find(n=>n.textContent==='Category type');if(typeLabel?.nextElementSibling){const typeValue=typeLabel.nextElementSibling;const row=document.createElement('div');row.className='sd-category-type';typeLabel.before(row);row.append(typeLabel,typeValue);}}
     installSettingsBottomNavigation(root);
@@ -321,22 +260,35 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
 
   root.addEventListener('click', event => {
     const target = event.target as HTMLElement;
-    if (target.closest<HTMLElement>('[data-sd-native-push]')) {
-      event.preventDefault(); event.stopImmediatePropagation();
-      void (async () => {
-        const button = root.querySelector<HTMLButtonElement>('[data-sd-native-push]');
-        if (!button || !nativePushStatus?.supported || !nativePushStatus.configured) return;
-        button.disabled = true;
-        try {
-          const { data: { user } } = await getSupabase().auth.getUser();
-          if (!user) throw new Error('Sign in before enabling notifications.');
-          if (nativePushStatus.subscribed) await unsubscribeNativePush(user.id);
-          else await subscribeToNativePush(user.id, `${navigator.platform || 'Device'} · ${new Date().toLocaleDateString()}`);
-          showSharedToast(root, nativePushStatus.subscribed ? 'Native notifications disabled' : 'Native notifications enabled');
-          await syncNativePushCard(true);
-        } catch (error) {
-          showSharedToast(root, error instanceof Error ? error.message : 'Unable to update notifications');
-        } finally { button.disabled = false; }
+    const button=target.closest<HTMLButtonElement>('button[data-a]');
+    const action=button?.dataset.a||'';
+    if(button&&/^(pushdevice|pushtest|pushpref:[012])$/.test(action)){
+      event.preventDefault();event.stopImmediatePropagation();
+      if(button.disabled)return;
+      button.disabled=true;
+      void (async()=>{
+        try{
+          if(action.startsWith('pushpref:')){
+            const index=Number(action.slice(-1));
+            const next=choices.slice();next[index]=!next[index];
+            await (await caches.open('sr-alert-options-v1')).put(prefs,new Response(JSON.stringify(next)));
+            choices[index]=next[index];
+            setText(button.querySelector('[data-choice]'),choices[index]?'On':'Off');
+            return;
+          }
+          const id=engine.store.getState().identity.userId;
+          if(!id||!options.stageMode||!nativePushStatus?.configured||!nativePushStatus.supported)throw Error();
+          if(action==='pushtest'){
+            const {data,error}=await getSupabase().functions.invoke('send-web-push',{body:{title:'SpendReserve',body:'Test notification from SpendReserve',type:'test'}});
+            if(error||!data?.delivered)throw Error();
+            showSharedToast(root,'Test sent to '+data.delivered+' device(s)');
+          }else{
+            if(nativePushStatus.subscribed)await unsubscribeNativePush(id);
+            else await subscribeToNativePush(id);
+            await syncNativePushCard(true);
+          }
+        }catch{showSharedToast(root,'Could not update alerts. Check notification permissions and connection.',false)}
+        finally{button.disabled=false}
       })();
       return;
     }
@@ -347,7 +299,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     if (target.closest<HTMLElement>('[data-sd-clear-data]')) {
       event.preventDefault(); event.stopImmediatePropagation(); openClearDataDialog(); return;
     }
-    if (target.closest<HTMLElement>('[data-sd-settings-clear]')) {
+    if (target.closest<HTMLElement>('[data-a="localclear"]')) {
       event.preventDefault(); event.stopImmediatePropagation(); openClearDataDialog(); return;
     }
     if (target.closest<HTMLElement>('[data-a="go:integrations"]')) {

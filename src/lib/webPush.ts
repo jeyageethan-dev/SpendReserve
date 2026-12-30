@@ -24,17 +24,24 @@ const browserName = () => {
   return 'Chrome';
 };
 
-const getRegistration = async (): Promise<ServiceWorkerRegistration> => {
-  const base = import.meta.env.BASE_URL || '/';
-  const swUrl = `${base.replace(/\/$/, '')}/sw.js`;
-  return navigator.serviceWorker.getRegistration(base) || navigator.serviceWorker.register(swUrl, { scope: base });
+const scope = new URL('/SpendReserve/notifications/',location.origin).href;
+const getRegistration = async () => {
+  const reg = await navigator.serviceWorker.register(scope+'sw.js',{scope});
+  if (!reg.active) {
+    const worker=reg.installing||reg.waiting;
+    if(!worker)throw Error('Notification service is unavailable.');
+    await new Promise<void>((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(Error('Notification service timed out.')),12000);
+      worker.addEventListener('statechange',()=>{if(worker.state==='activated'){clearTimeout(timeout);resolve()}});
+    });
+  }
+  return reg;
 };
-
 export const getNativePushStatus = async (): Promise<NativePushStatus> => {
   const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   if (!supported) return { supported: false, permission: 'unsupported', subscribed: false, configured: Boolean(publicKey) };
-  const registration = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL || '/');
-  const subscription = registration ? await registration.pushManager.getSubscription() : null;
+  const registration = await navigator.serviceWorker.getRegistration(scope);
+  const subscription = registration?.scope===scope ? await registration.pushManager.getSubscription() : null;
   return { supported: true, permission: Notification.permission, subscribed: Boolean(subscription), configured: Boolean(publicKey) };
 };
 
@@ -53,17 +60,18 @@ export const subscribeToNativePush = async (userId: string, deviceName = 'This d
     user_id: userId, endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth,
     device_name: deviceName, browser: browserName(), platform: navigator.platform || 'unknown', enabled: true, last_seen_at: new Date().toISOString(),
   }, { onConflict: 'endpoint' });
-  if (error) throw error;
+  if (error) { await subscription.unsubscribe(); throw error; }
   return subscription;
 };
 
 export const unsubscribeNativePush = async (userId: string) => {
-  const registration = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL || '/');
-  const subscription = registration ? await registration.pushManager.getSubscription() : null;
+  const registration = await navigator.serviceWorker.getRegistration(scope);
+  const subscription = registration?.scope===scope ? await registration.pushManager.getSubscription() : null;
   if (!subscription) return;
   const endpoint = subscription.endpoint;
+  const {error}=await getSupabase().from('web_push_subscriptions').update({ enabled: false }).eq('user_id', userId).eq('endpoint', endpoint);
+  if(error)throw error;
   await subscription.unsubscribe();
-  await getSupabase().from('web_push_subscriptions').update({ enabled: false }).eq('user_id', userId).eq('endpoint', endpoint);
 };
 
 export const listNotificationLogs = async (userId: string) => {

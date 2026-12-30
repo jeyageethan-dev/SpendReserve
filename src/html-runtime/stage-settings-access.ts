@@ -1,6 +1,6 @@
 // A read-only authenticated session may inspect Settings without acquiring a
 // draft lock or gaining QA write permissions. Deny reference demo mutations.
-const settingsPages=new Set(['settings','account','access','appearance','formats','categories','wallets','data','import','privacy']);
+const settingsPages=new Set(['settings','account','access','appearance','formats','categories','wallets','notifications','transfer','data','import','privacy']);
 const integrationPages=new Set(['sheets','drive','telegram','history','contents','syncHistory','activity','sheetSettings','selectSheet','schedule','reminders','language']);
 export type StageSettingsRoute='settings'|'integrations';
 export function readOnlySettingsAction(route:StageSettingsRoute,action:string,version?:string,filter?:string):'navigate'|'integrations'|'signout'|'deny'{

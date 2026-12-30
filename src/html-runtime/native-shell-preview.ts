@@ -1,3 +1,7 @@
+import {importCsv,exportCsv} from './settings-csv';
+import {draftKey} from './stage-offline';
+import {clearScopedWorkspaceData} from '../lib/storage';
+import {validateStageLedger} from './stage-ledger-validation';
 import { confirmStageAction, askSpreadsheetName } from './stage-confirmation';
 import { syncPresentation } from './stage-sync-presentation';
 import { inlineAction, resetInlineAction } from './stage-inline-action';
@@ -414,6 +418,16 @@ async function start() {
   let googleAccountEmail:string|undefined;
   const projectVerifiedIntegrations = (state: any, verifiedHash=stageBaseHash) => {
     if(stageInvalidated)return;
+    const host=roots.settings.querySelector<HTMLElement>('#sc1');
+    if(host){
+      const status={sheets:state.sheets?.configured===true,drive:state.google==='connected'&&state.drive?.state==='ready',telegram:state.telegram?.linked===true};
+      for(const [name,connected] of Object.entries(status)){
+        const label=connected?'Connected':'Not connected';
+        host.dataset[name]=label;
+        const node=host.querySelector('[data-service="'+name+'"]');
+        if(node&&node.textContent!==label)node.textContent=label;
+      }
+    }
     const telegram=state.telegram?.linked===true?'connected':'disconnected';
     if(engine.store.getState().integrations.telegram!==telegram)engine.store.update(s=>({...s,integrations:{...s.integrations,telegram}}));
     const revision=state.google==='connected'&&typeof state.googleRevision==='string'?state.googleRevision:null;
@@ -445,6 +459,23 @@ async function start() {
       .catch(() => undefined);
   }
   const settings = await mountSettingsRuntime({
+    clearDevice: async()=>{
+      const owner=stageOwner;
+      if(!owner?.email||owner.email==='guest'||!workspaceSave||!journal||engine.store.getState().identity.userId!==owner.id||
+        stageInvalidated||stageRemote!=='current'||!navigator.onLine||saveBusy||saveConflict||remoteChanged||saveUncertain||signOutBusy||journal.hasDraft||journal.conflict)throw Error('Save first');
+      const base=draftKey(owner.id);
+      for(let i=0;i<localStorage.length;i++){
+        const key=localStorage.key(i);
+        if(key===base||key?.startsWith(base+':tab:'))throw Error('Pending draft');
+      }
+      signOutBusy=true;
+      try{
+        journal.discard();
+        clearScopedWorkspaceData(owner.email);
+        localStorage.removeItem('spenddesk_theme');
+        await stageSignOut();
+      }catch(e){signOutBusy=false;throw e}
+    },
     engine,
     persistentShell: true,
     stageMode: stage,
@@ -718,7 +749,7 @@ async function start() {
     // The page remains usable even for non-QA accounts or an unavailable
     // draft lock. Guard every source demo mutation before its handlers run.
     if(!workspaceSave){
-      const lockedMessage=()=>draftLockUnavailable?'Safe local draft storage is unavailable. Retry editing to reconnect.':'This preview is read-only for cloud settings and integrations. No data was changed.';
+      const lockedMessage=()=>draftLockUnavailable?'Safe local draft storage is unavailable. Retry editing to reconnect.':'Cloud settings and integrations are read-only. No data was changed.';
       const deny=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();feedback(lockedMessage(),'warning');};
       document.addEventListener('click',event=>{
         const el=event.target as HTMLElement;
@@ -1262,7 +1293,7 @@ async function start() {
           if(source.profileDraft?.busy){feedback('Wait for the photo to finish processing.','warning');return;}
           const patch:Record<string,unknown>={};if(name!==source.profile.name)patch.name=name;
           const photo=source.profileDraft?.avatar??null;
-          if(source.profileDraft&&photo!==source.profile.avatar){if(!extendedQASettings()){feedback('Profile photo changes are not available in this preview.','warning');return;}if(photo!==null&&(!/^data:image\/(jpeg|png|webp);base64,/.test(photo)||photo.length>220000)){feedback('Choose a smaller JPG, PNG or WebP photo.','warning');return;}patch.avatar=photo;}
+          if(source.profileDraft&&photo!==source.profile.avatar){if(!extendedQASettings()){feedback('Profile photo changes are unavailable for this account.','warning');return;}if(photo!==null&&(!/^data:image\/(jpeg|png|webp);base64,/.test(photo)||photo.length>220000)){feedback('Choose a smaller JPG, PNG or WebP photo.','warning');return;}patch.avatar=photo;}
           if(!Object.keys(patch).length){roots.settings.querySelector<HTMLElement>('[data-a="close"]')?.click();return;}
           saveSettingsFromPage(patch,trigger);return;
         }
@@ -1275,8 +1306,39 @@ async function start() {
         }
         feedback('This setting is not connected yet.','warning');
       };
+      const transferCsv=async(importing:boolean)=>{
+        requireClean();
+        const hash=stageBaseHash;
+        const before=current();
+        if(!importing){
+          const {body,count}=exportCsv(before.transactions);
+          const url=URL.createObjectURL(new Blob([body],{type:'text/csv;charset=utf-8'}));
+          const link=document.createElement('a');link.href=url;link.download='SpendReserve-transactions.csv';link.click();
+          setTimeout(()=>URL.revokeObjectURL(url),1500);
+          feedback(count+' transactions exported. '+(before.transactions.length-count)+' special records excluded.','info');
+          return;
+        }
+        const input=document.createElement('input');input.type='file';input.accept='.csv,text/csv';
+        input.onchange=async()=>{
+          try{
+            const file=input.files?.[0];if(!file)return;
+            if(file.size>2000000)throw Error('File exceeds 2 MB.');
+            const {rows,skipped}=importCsv(await file.text(),before.transactions);
+            if(!rows.length){feedback('No new transactions to add.','info');return}
+            const next={transactions:[...before.transactions,...rows],lendItems:before.lendItems};
+            validateStageLedger(before,next);
+            requireClean();
+            if(!await confirmStageAction({title:'Import transactions?',message:'Add '+rows.length+' transactions and skip '+skipped+' duplicate IDs. Existing records stay unchanged. New rows will sync to your account.',confirmLabel:'Import'}))return;
+            requireClean();
+            if(hash!==stageBaseHash||!sameSnapshot(before.transactions,current().transactions)||!sameSnapshot(before.lendItems,current().lendItems))throw Error();
+            engine.workspace.persistStageRows(next.transactions,next.lendItems);engine.workspace.markDraftChanged();
+            feedback('Transactions imported. Normal sync checks apply.','info');
+          }catch{feedback('Import stopped. Check the CSV format, file size and sync status.','warning')}
+        };
+        input.click();
+      };
       const stop=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
-      const unavailable=(event:Event)=>{stop(event);const trigger=(event.target as HTMLElement)?.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');if(trigger)startInline('',trigger)?.finish('Not available in this preview. No data changed.','info');else feedback('This operation is not connected yet. No data was changed.','warning');};
+      const unavailable=(event:Event)=>{stop(event);const trigger=(event.target as HTMLElement)?.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');if(trigger)startInline('',trigger)?.finish('This action is unavailable for this workspace.','info');else feedback('This operation is not connected yet. No data was changed.','warning');};
       document.addEventListener('click',event=>{
         const el=event.target as HTMLElement;
         const root=el.closest('#ns-settings,#ns-integrations');
@@ -1286,11 +1348,17 @@ async function start() {
         if(b.closest('[data-page],[data-pop]'))return;
         const action=b.dataset.a||b.dataset.act||'';
         if(root===roots.settings){
+          if(['go:notifications','go:transfer','localclear','pushdevice','pushtest','pushpref:0','pushpref:1','pushpref:2'].includes(action)||b.matches('[data-sd-clear-confirm],[data-sd-clear-cancel]'))return;
+          if(action==='csvimport'||action==='csvexport'){stop(event);void transferCsv(action==='csvimport').catch(()=>feedback('Save pending changes and reconnect before transferring records.','warning'));return;}
+          if(['service:sheets','service:drive','service:telegram'].includes(action)){
+            stop(event);setActive('integrations',true,true);
+            window.__spendDeskIntegrationsC1?.restorePage(action.slice(8));return;
+          }
           if(action==='go:integrations'){stop(event);setActive('integrations',true,true);return;}
           if(action==='signout'){stop(event);void signOut();return;}
           if(action==='profile'||action==='close')return;
           if(action==='pickphoto'||action==='removephoto'){const source=window.__spendDeskSettingsC1?.snapshot();if(extendedQASettings()&&source?.page==='account'&&source.dialog==='profile')return;unavailable(event);return;}
-          if(action.startsWith('date:')){stop(event);const format=action.slice(5);if(!extendedQASettings()||!validDateFormat(format)){feedback('Date format changes are not available in this preview.','warning');return;}if(window.__spendDeskSettingsC1?.snapshot().dateFormat===format&&validDateFormat(savedDateFormat))return;saveSettingsFromPage({dateFormat:format},b);return;}
+          if(action.startsWith('date:')){stop(event);const format=action.slice(5);if(!extendedQASettings()||!validDateFormat(format)){feedback('Date format changes are unavailable for this account.','warning');return;}if(window.__spendDeskSettingsC1?.snapshot().dateFormat===format&&validDateFormat(savedDateFormat))return;saveSettingsFromPage({dateFormat:format},b);return;}
           if(action==='save'){stop(event);saveNativeSettingsDialog(b);return;}
           if(action==='addcat'||action==='rename'||action==='remove'){const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&action!=='addcat'){const category=source.categories.find(c=>String(c.id)===String(source.selected));if(!category||category.id==='cat-salary'||(category.used||0)>0){stop(event);feedback('This category is protected or used by existing records.','warning');return;}}if(source?.page==='categories'||source?.page==='category')return;unavailable(event);return;}
           if(action==='confirmremove'){stop(event);const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&source.dialog==='remove'&&source.selected!==undefined)saveSettingsFromPage({category:{op:'remove',id:String(source.selected)}},b);else feedback('No category selected.','warning');return;}
