@@ -7,7 +7,7 @@ export type NativePushStatus = {
   configured: boolean;
 };
 
-const publicKey = String((import.meta.env as Record<string, string | undefined>).VITE_WEB_PUSH_PUBLIC_KEY || '').trim();
+let publicKey = String((import.meta.env as Record<string, string | undefined>).VITE_WEB_PUSH_PUBLIC_KEY || '').trim();
 
 const urlBase64ToUint8Array = (value: string) => {
   const padding = '='.repeat((4 - (value.length % 4)) % 4);
@@ -45,14 +45,27 @@ export const getNativePushStatus = async (): Promise<NativePushStatus> => {
   return { supported: true, permission: Notification.permission, subscribed: Boolean(subscription), configured: Boolean(publicKey) };
 };
 
+export async function deviceInfo(userId:string){
+  const {data,error}=await getSupabase().functions.invoke('send-web-push',{body:{type:'config'}});
+  if(error||!data?.publicKey)throw Error('Push configuration unavailable');
+  publicKey=data.publicKey;
+  const reg=await navigator.serviceWorker.getRegistration(scope);
+  const sub=reg?.scope===scope?await reg.pushManager.getSubscription():null;
+  const devices=await getSupabase().from('web_push_subscriptions')
+    .select('id,endpoint,browser,platform,transactions_on,reminders_on,hide_amounts')
+    .eq('user_id',userId).eq('enabled',true);
+  if(devices.error)throw devices.error;
+  return {devices:devices.data,here:devices.data.find(d=>d.endpoint===sub?.endpoint)};
+}
+
 export const subscribeToNativePush = async (userId: string, deviceName = 'This device') => {
   if (!userId) throw new Error('Sign in before enabling notifications.');
-  const status = await getNativePushStatus();
-  if (!status.supported) throw new Error('Native push is not supported in this browser.');
-  if (!status.configured) throw new Error('Push service is not configured yet. Add the VAPID public key first.');
+  if(!publicKey||!('Notification' in window))throw Error('Notifications unavailable');
   const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
   if (permission !== 'granted') throw new Error('Notification permission was not granted.');
   const registration = await getRegistration();
+  const stale=await registration.pushManager.getSubscription();
+  if(stale)await stale.unsubscribe();
   const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) });
   const json = subscription.toJSON();
   if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) throw new Error('The browser returned an incomplete push subscription.');

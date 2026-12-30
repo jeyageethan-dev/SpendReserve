@@ -53,6 +53,14 @@ export async function enterStageShell() {
 export const enterStageAuth = () => location.replace(stageUrl('auth').href);
 export const stageAuthRedirect = (reset = false) => productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('auth', reset).href;
 export async function stageSignOut() {
+  if(productionWorkspaceBuild&&'serviceWorker' in navigator){
+    const scope=new URL('/SpendReserve/notifications/',location.origin).href;
+    const reg=await navigator.serviceWorker.getRegistration(scope).catch(()=>null);
+    if(reg?.scope===scope){
+      const sub=await reg.pushManager?.getSubscription().catch(()=>null);
+      if(sub)await sub.unsubscribe().catch(()=>false);
+    }
+  }
   // Do not invoke legacy signOutSupabase: that also deletes a Google token row.
   const { error } = await stageClient().auth.signOut({ scope: 'local' });
   if (error) throw error;

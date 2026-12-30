@@ -204,7 +204,9 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
     routeMotionTimer=window.setTimeout(()=>roots[next].classList.remove('sd-route-entering'),150);
   }
   syncShellModalChrome?.();
-  const activePage = navLabelByRoute[next];
+  const settingsChild=next==='integrations'&&integrationsFromSettings;
+  roots.integrations.classList.toggle('sr-settings-child',settingsChild);
+  const activePage = navLabelByRoute[settingsChild?'settings':next];
   document.querySelectorAll<HTMLElement>('#native-shell [data-page]').forEach(node => {
     const isCurrent = node.dataset.page === activePage;
     node.classList.toggle('active', isCurrent);
@@ -692,12 +694,32 @@ async function start() {
           stopRemote?.();
           journal.discard();
           journal=new StageOfflineJournal(stageOwner!,confirmed,hash,draftStorage);
+          const prior=stageRemoteBase?.workspace;
           stageBaseHash=hash;lastVerifiedAt=Date.now();stageRemoteBase={...stageRemoteBase!,remote:confirmed,workspace:w};
           remoteChanged=false;stageRemote='checking';
           engine.store.update(state=>({...state,sync:{...state.sync,phase:'idle'}}));
           startRemoteWatch();
           // Confirmed save is reflected in the header; avoid a toast for each automatic save.
-          if(confirmed&&result!=='unchanged')queueDelivery(hash);
+          if(confirmed&&result!=='unchanged'){
+            queueDelivery(hash);
+            if(productionWorkspaceBuild&&prior){
+              void Promise.resolve().then(async()=>{
+                const oldTx=new Set(prior.transactions.map(t=>t.id));
+                const oldLoans=new Map(prior.lendItems.map(l=>[l.id,l]));
+                const loans=w.lendItems.filter(l=>!oldLoans.has(l.id));
+                const paid=w.lendItems.filter(l=>{
+                  const old=oldLoans.get(l.id);
+                  return old&&((old.status==='pending'&&l.status==='settled')||(l.settledAmount||0)>(old.settledAmount||0));
+                });
+                const fresh=w.transactions.filter(t=>!oldTx.has(t.id)&&!t.isCarryForward&&!t.salaryPrincipalId&&(!t.salaryMovement||t.salaryMovement==='external'));
+                if(!loans.length&&!paid.length&&!fresh.length)return;
+                const t=fresh[0],loan=loans[0];
+                const type=loans.length+paid.length>1?'batch':loan?(loan.type==='lent'?'lend':'borrow'):paid.length?'repay':fresh.length>1?'batch':t.type==='cash_added'?(t.salarySource==='Salary'?'salary':'income'):'expense';
+                const amount=['repay','batch'].includes(type)?'':engine.store.getState().settings.currency+' '+(loan||t).amount.toLocaleString('en-US');
+                if(!stageInvalidated)await stageClient().functions.invoke('send-web-push',{body:{type,amount,tag:hash}});
+              }).catch(()=>{ /* Alerts must never interrupt a confirmed sync. */ });
+            }
+          }
         }catch{saveConflict=true;notice.textContent='Cloud acknowledged · reload to review; export any retained draft.';return;}
       }catch{saveUncertain=true;feedback('Save not confirmed. Draft retained; retry from Sync status.','warning');}finally{saveBusy=false;if(!stageInvalidated)renderStageNotice();}
     };
@@ -1165,7 +1187,7 @@ async function start() {
         if(backupPassword===null||backupTick(Date.now(),backupDue,clean()&&backupNetworkEligible(backupPlan.network,reportedBackupNetwork()),qaToolsBusy||!!document.querySelector('dialog[open]'))!=='run')return;
         qaToolsBusy=true;const pass=backupPassword;
         try{await uploadEncryptedDriveBackup(pass,backupPlan.network,true);if(backupPassword!==null&&!stageInvalidated){backupDue=nextScheduledBackupAt(Date.now(),backupPlan);showBackupSchedule();feedback('Scheduled encrypted Drive backup uploaded.','success');}}
-        catch{stopBackupSchedule();feedback('Automatic backup paused: upload not confirmed. Check Drive status before enabling again.','warning');}
+        catch{if(productionWorkspaceBuild)void stageClient().functions.invoke('send-web-push',{body:{type:'backup'}}).catch(()=>{});stopBackupSchedule();feedback('Automatic backup paused: upload not confirmed. Check Drive status before enabling again.','warning');}
         finally{qaToolsBusy=false;}
       };
       addTool('Save backup schedule',async()=>{
@@ -1314,20 +1336,40 @@ async function start() {
         }
         feedback('This setting is not connected yet.','warning');
       };
+      const periodRows=()=> {
+        const month=roots.settings.querySelector<HTMLInputElement>('#sr-month')?.value;
+        if(!month||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('Select a month');
+        return {month,rows:current().transactions.filter(t=>t.date.slice(0,7)===month)};
+      };
+      const refreshCount=()=>{
+        const count=roots.settings.querySelector('#sr-count');
+        if(!count)return;
+        let label='Select a month';
+        try{
+          const {rows}=periodRows();
+          const pdf=roots.settings.querySelector('[data-a="pdfexport"]');
+          const total=pdf?rows.length:exportCsv(rows).count;
+          label=total+' of '+rows.length;
+          if(total<rows.length)label+=' · linked or special rows excluded';
+        }catch{}
+        if(count.textContent!==label)count.textContent=label;
+      };
+      roots.settings.addEventListener('change',e=>{if((e.target as HTMLElement).id==='sr-month')refreshCount()});
       const transferCsv=async(action:string)=>{
         const importing=action.endsWith('import'),excel=action.startsWith('xlsx');
         requireClean();
         const hash=stageBaseHash;
         const before=current();
         if(!importing){
-          if(action==='pdfexport'){printStatement(before.transactions,engine.store.getState().settings.currency);return}
-          const {body,count}=exportCsv(before.transactions);
-          const blob=excel?await spreadsheet(before.transactions):new Blob([body],{type:'text/csv;charset=utf-8'});
+          const {month,rows}=periodRows();
+          if(action==='pdfexport'){printStatement(before.transactions,engine.store.getState().settings.currency,month,before.lendItems,engine.store.getState().workspace?.profile.name||'Personal account');return}
+          const {body,count}=exportCsv(rows);
+          const blob=excel?await spreadsheet(rows):new Blob([body],{type:'text/csv;charset=utf-8'});
           requireClean();if(hash!==stageBaseHash)return;
           const url=URL.createObjectURL(blob);
-          const link=document.createElement('a');link.href=url;link.download='SpendReserve-transactions.'+(excel?'xlsx':'csv');link.click();
+          const link=document.createElement('a');link.href=url;link.download='SpendReserve-'+month+'.'+(excel?'xlsx':'csv');link.click();
           setTimeout(()=>URL.revokeObjectURL(url),1500);
-          feedback(count+' transactions exported. '+(before.transactions.length-count)+' special records excluded.','info');
+          feedback(count+' transactions exported. '+(rows.length-count)+' special records excluded.','info');
           return;
         }
         const input=document.createElement('input');input.type='file';input.accept=excel?'.xlsx':'.csv,text/csv';
@@ -1360,7 +1402,22 @@ async function start() {
         if(b.closest('[data-page],[data-pop]'))return;
         const action=b.dataset.a||b.dataset.act||'';
         if(root===roots.settings){
+          if(action==='go:transfer')requestAnimationFrame(refreshCount);
           if(['go:notifications','go:transfer','localclear','pushdevice','pushtest','pushpref:0','pushpref:1','pushpref:2'].includes(action)||b.matches('[data-sd-clear-confirm],[data-sd-clear-cancel]'))return;
+          if(action.startsWith('sr-')){
+            stop(event);
+            const panel=roots.settings.querySelector<HTMLElement>('#sr-transfer')!;
+            b.parentElement!.querySelectorAll('button').forEach(t=>t.setAttribute('aria-pressed',String(t===b)));
+            const key=action.slice(3);
+            if(key==='import'||key==='export'){
+              panel.querySelector<HTMLElement>('[data-import-panel]')!.hidden=key!=='import';
+              panel.querySelector<HTMLElement>('[data-export-panel]')!.hidden=key!=='export';
+            }else{
+              const submit=panel.querySelector<HTMLElement>('.sr-green')!;
+              submit.dataset.a=key+'export';submit.textContent=key==='pdf'?'Print / Save PDF':'Download '+(key==='csv'?'CSV':'Excel');
+            }
+            refreshCount();return;
+          }
           if(['csvimport','csvexport','xlsximport','xlsxexport','pdfexport'].includes(action)){stop(event);void transferCsv(action).catch(()=>feedback(action==='pdfexport'?'Check sync status and allow pop-ups to print.':'Save pending changes and reconnect before transferring records.','warning'));return;}
           if(action==='cloudbackup'){
             stop(event);

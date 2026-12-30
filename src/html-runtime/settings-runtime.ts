@@ -12,7 +12,7 @@ import type { VerifiedSignInMethod, DateFormat } from './stage-settings-access';
 import type { CategoryDef } from '../lib/storage';
 import { smartWalletOverview, type SmartWallet } from '../lib/smartWallets';
 import { getSupabase } from '../lib/supabase';
-import { getNativePushStatus, subscribeToNativePush, unsubscribeNativePush, type NativePushStatus } from '../lib/webPush';
+import { deviceInfo, getNativePushStatus, subscribeToNativePush, unsubscribeNativePush, type NativePushStatus } from '../lib/webPush';
 
 type SourceCategory = { id: string | number; name: string; type?: string; used?: number; icon?: string };
 type SourceSnapshot = { method?: VerifiedSignInMethod; dateFormat?: DateFormat; profileDraft?: {avatar:string|null;busy:boolean}; profile: { name: string; email: string; avatar: string | null }; appearance: 'System' | 'Light' | 'Dark'; currency: string; categories: SourceCategory[]; wallets?: SmartWallet[]; page: string; dialog?: string; filter?: string; selected?: string | number };
@@ -68,38 +68,40 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
   const abort = new AbortController();
   let nativePushStatus: NativePushStatus | null = null;
 
-  const choices=[true,true,true];
-  const prefs='/SpendReserve/notifications/preferences';
+  const choices=[true,true,false];
+  const fields=['transactions_on','reminders_on','hide_amounts'];
+  let deviceId='';
   const setText=(node:Element|null,value:string)=>{if(node&&node.textContent!==value)node.textContent=value};
   const syncNativePushCard=async(refresh=false)=>{
     const state=root.querySelector<HTMLElement>('[data-sr-push]');
     if(!state||(!refresh&&state.dataset.checked))return;
-    state.dataset.checked='yes';
-    const result=await getNativePushStatus().catch(()=>null);
-    if(!state.isConnected||abort.signal.aborted)return;
-    nativePushStatus=result;
-    const label=!result?'Unavailable':!result.supported?'Unsupported':!result.configured?'Setup required':result.permission==='denied'?'Blocked':result.subscribed?'On':'Off';
-    setText(state,label);
     const info=root.querySelector('[data-push-info]');
     if(!info)return;
-    setText(info,label==='Setup required'?'Web push needs a server key. Telegram alerts are available under Connected services.':label==='Blocked'?'Allow notifications in your browser settings.':label==='Unsupported'?'This browser does not support web push. On iPhone, open from the Home Screen.':'Alert filters apply to incoming notifications on this device. Sound depends on system settings.');
-    for(const action of ['pushdevice','pushtest']){
-      const button=root.querySelector<HTMLButtonElement>('[data-a="'+action+'"]');
-      if(button)button.disabled=label!=='On'&&(action==='pushtest'||label!=='Off');
-    }
-    try{
-      const response=await (await caches.open('sr-alert-options-v1')).match(prefs);
-      if(response)choices.splice(0,3,...(await response.json()).slice(0,3));
-      choices.forEach((value,i)=>setText(root.querySelector('[data-choice="'+i+'"]'),value?'On':'Off'));
-    }catch{setText(info,'Device settings storage is unavailable.')}
+    state.dataset.checked='yes';
+    const id=engine.store.getState().identity.userId;
     const devices=root.querySelector('[data-devices] .note');
+    const master=state.closest('button')!;
+    const test=root.querySelector<HTMLButtonElement>('[data-a="pushtest"]')!;
+    test.disabled=master.disabled=true;
     try{
-      const id=engine.store.getState().identity.userId;
+      const status=await getNativePushStatus();
+      if(!status.supported){setText(info,'Push unavailable. On iPhone, add SpendReserve to the Home Screen and open it there.');setText(devices,'Unavailable');return}
       if(!id||!options.stageMode)throw Error();
-      const {data,error}=await getSupabase().from('web_push_subscriptions').select('browser,platform').eq('user_id',id).eq('enabled',true).limit(30);
-      if(error)throw error;
-      setText(devices,data?.map(d=>[d.browser,d.platform].filter(Boolean).join(' · ')).join(', ')||'No registered devices');
-    }catch{setText(devices,'Device list unavailable')}
+      const {here,devices:list}=await deviceInfo(id);
+      if(!state.isConnected||abort.signal.aborted)return;
+      deviceId=here?.id||'';
+      nativePushStatus={...status,configured:true,subscribed:!!here};
+      master.setAttribute('aria-checked',String(!!here));
+      master.disabled=!here&&status.permission==='denied';
+      test.disabled=!here;
+      setText(info,status.permission==='denied'?'Allow notifications in your browser settings.':here?'':'Enable push for this browser to receive alerts.');
+      setText(devices,list.map(d=>[d.browser,d.platform,d.id===deviceId?'This device':''].filter(Boolean).join(' · ')).join(', ')||'No registered devices');
+      fields.forEach((key,i)=>{
+        const el=root.querySelector('[data-choice="'+i+'"]')!.closest('button')!;
+        choices[i]=here?!!here[key]:i!==2;
+        el.setAttribute('aria-checked',String(choices[i]));el.disabled=!here;
+      });
+    }catch{setText(info,'Could not verify push setup. Reopen Notifications to retry.');setText(devices,'Device list unavailable')}
   };
   const openClearDataDialog = () => {
     const app = root.querySelector<HTMLElement>('.app');
@@ -202,6 +204,8 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
         </div>
         <p class="privacy sd-privacy-note"><span aria-hidden="true">✓</span><span>Your data stays in your personal workspace. Clearing data requires confirmation.</span></p>`;
     }
+    const period=root.querySelector<HTMLInputElement>('#sr-month');
+    if(period&&!period.dataset.ready){const today=new Date();period.value=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0');period.dataset.ready='yes';period.dispatchEvent(new Event('change',{bubbles:true}));}
     void syncNativePushCard();
     root.querySelectorAll<HTMLElement>('[data-service]').forEach(node=>{
       const value=root.dataset[node.dataset.service!];
@@ -270,10 +274,12 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
         try{
           if(action.startsWith('pushpref:')){
             const index=Number(action.slice(-1));
-            const next=choices.slice();next[index]=!next[index];
-            await (await caches.open('sr-alert-options-v1')).put(prefs,new Response(JSON.stringify(next)));
-            choices[index]=next[index];
-            setText(button.querySelector('[data-choice]'),choices[index]?'On':'Off');
+            if(!deviceId)throw Error();
+            const next=!choices[index];
+            const {error}=await getSupabase().from('web_push_subscriptions').update({[fields[index]]:next}).eq('id',deviceId).select('id').single();
+            if(error)throw error;
+            choices[index]=next;
+            button.setAttribute('aria-checked',String(next));
             return;
           }
           const id=engine.store.getState().identity.userId;
@@ -288,7 +294,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             await syncNativePushCard(true);
           }
         }catch{showSharedToast(root,'Could not update alerts. Check notification permissions and connection.',false)}
-        finally{button.disabled=false}
+        finally{if(action!=='pushdevice')button.disabled=false;else if(button.disabled)void syncNativePushCard(true)}
       })();
       return;
     }

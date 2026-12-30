@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {statementData} from '../src/html-runtime/settings-files';
+import {importCsv,exportCsv} from '../src/html-runtime/settings-csv';
+import type {Transaction} from '../src/types/finance';
+const base:Transaction={id:'a',date:'2026-12-01',type:'cash_added',category:'Salary',amount:1200.05,notes:'Payroll',paymentMethod:'Cash',createdAt:1};
+const rows:Transaction[]=[base,{...base,id:'b',date:'2026-12-02',type:'card_expense',paymentMethod:'Card',amount:50.18,category:'Food'}];
+const report=statementData([...rows,{...base,id:'c',date:'2026-11-30',amount:50},{...base,id:'d',isCarryForward:true},{...base,id:'e',salaryMovement:'transfer'},{...base,id:'f',date:'2027-01-01'}],'2026-12');
+assert.deepEqual([report.opening,report.income,report.spent,report.cash,report.balance,report.ledger.length],[5000,120005,5018,0,119987,4]);
+assert.equal(statementData(rows,'2027-01').opening,114987);
+assert.equal(statementData(rows,'2026-01').ledger.length,0);
+assert.equal(importCsv(exportCsv(rows).body,rows).skipped,2);
+console.log('P6 month boundaries, carry, transfers, cents, E4 CSV duplicates passed');
