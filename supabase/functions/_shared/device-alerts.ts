@@ -12,7 +12,7 @@ export async function send(owner:string,type:string,label:string,amount:string,t
   configure();
   const {data,error}=await admin.from('web_push_subscriptions').select('*').eq('user_id',owner).eq('enabled',true);
   if(error)throw error;
-  const targets=(data||[]).filter(s=>type==='test'||(type==='reminder'?s.reminders_on:s.transactions_on));
+  const targets=(data||[]).filter(s=>type==='test'||type==='backup_success'||type==='backup_failure'||(type==='reminder'?s.reminders_on:s.transactions_on));
   const results=await Promise.all(targets.map(async s=>{
     try{
       const url=new URL(s.endpoint);
