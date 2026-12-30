@@ -223,6 +223,22 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
 }
 
 async function start() {
+  if (productionWorkspaceBuild) {
+    const entry = new URL(location.href);
+    const app = new URL('app/', productionWorkspaceRoot);
+    const routes = new Map<string, Route>([
+      ['dashboard', 'dashboard'], ['transactions', 'records'], ['analytics', 'analytics'],
+      ['lend-borrow', 'lending'], ['integrations', 'integrations'], ['settings', 'settings'],
+    ]);
+    if (entry.origin === app.origin && entry.pathname.startsWith(app.pathname)) {
+      const route = routes.get(entry.pathname.slice(app.pathname.length).replace(/\/(?:index\.html)?$/, ''));
+      if (route) {
+        entry.pathname = app.pathname;
+        if (!entry.searchParams.has('route')) entry.searchParams.set('route', route);
+        history.replaceState(history.state, '', entry);
+      }
+    }
+  }
   if ('serviceWorker' in navigator && window.isSecureContext) {
     // Service-worker work is an enhancement only. Never hold the whole app
     // behind browser storage/network cleanup: Safari/old tabs can make

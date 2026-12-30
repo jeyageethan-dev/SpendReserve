@@ -1,13 +1,34 @@
 <!doctype html>
 <html lang="en">
-  <head>
+  <head><link rel="manifest" href="../manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="../sr-light-padded.png?v=2">
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, shrink-to-fit=no" />
-    <meta name="description" content="SpendReserve personal finance workspace." />
-    <link rel="icon" type="image/png" href="../sr-light-padded.png?v=2" />
-    <link rel="apple-touch-icon" href="../sr-light-padded.png?v=2" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="Secure access to your SpendReserve personal finance workspace." />
     <title>SpendReserve</title>
-    <script type="module" src="../src/main.tsx"></script>
-  </head>
-  <body><div id="root"></div></body>
+  <link rel="icon" type="image/png" href="../sr-light-padded.png?v=2" media="(prefers-color-scheme: light)"><link rel="icon" type="image/png" href="../sr-dark-padded.png?v=2" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="../reserve.css?v=02A">  <script type="module" crossorigin src="../assets/modulepreload-polyfill-B5Qt9EMX.js"></script>
+  <script type="module" crossorigin src="../assets/supabase-s8SfQPOl.js"></script>
+  <script type="module" crossorigin src="../assets/auth-stage-C8AaZ23j.js"></script>
+  <script type="module" crossorigin src="../assets/theme-DcGn1oNy.js"></script>
+  <script type="module" crossorigin src="../assets/shared-native-ui-CW7B3qkV.js"></script>
+  <script type="module" crossorigin src="../assets/authentication-runtime-BPNWf0iY.js"></script>
+  <link rel="stylesheet" crossorigin href="../assets/shared-native-ui-DaQdpjIN.css">
+  <link rel="stylesheet" crossorigin href="../assets/authentication-runtime-BA8NnvHo.css">
+</head>
+  <body>
+    <div class="y5-shell" id="y5-shell" data-theme="light">
+      <div class="app" id="y5-app" data-page="welcome"></div>
+    </div>
+    <script>
+      // Welcome stays public. Authentication starts at the dedicated live entrypoints.
+      document.addEventListener('click', event => {
+        const button = event.target.closest('#y5-app[data-page="welcome"] [data-a]');
+        const action = button?.dataset.a;
+        if (action !== 'signin' && action !== 'signup') return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        location.assign(new URL(action === 'signin' ? '../login/' : '../signup/', location.href));
+      }, true);
+    </script>
+  </body>
 </html>
