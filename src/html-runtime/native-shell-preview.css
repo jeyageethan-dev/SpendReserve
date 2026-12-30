@@ -1384,7 +1384,7 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 #ns-route-host #ns-settings #sc1 .app>.main>main,
 #ns-route-host #ns-integrations.sr-settings-child #sdc1 .app>.main>main,
 #ns-route-host #ns-integrations.sr-settings-child #sdc1 .main>main:has(>.a411-schedule){
- width:100%!important;max-width:856px!important;margin-inline:auto!important;padding-inline:clamp(12px,3vw,24px)!important;box-sizing:border-box
+ width:100%!important;max-width:1200px!important;margin-inline:auto!important;padding-inline:clamp(12px,3vw,24px)!important;box-sizing:border-box
 }
 #ns-route-host #ns-settings #sc1 main .entry{min-height:54px!important}
 #sc1 .sr-green{display:block;width:100%;margin:14px 0;padding:14px;border:0;border-radius:9px;font:inherit;font-weight:600;background:#28694f!important;color:white!important;cursor:pointer}
@@ -1400,3 +1400,24 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 #sc1 [data-push-info]:empty,#sc1 [data-import-panel][hidden],#sc1 [data-export-panel][hidden]{display:none!important}
 #sc1 summary.entry{cursor:pointer}
 #sc1 summary.entry:after{content:'⌄';margin-left:auto}
+
+#ns-route-host #ns-settings #sc1 .entry:is([data-a=signout],[data-a=localclear]),
+#ns-route-host #ns-settings #sc1 .entry:is([data-a=signout],[data-a=localclear]) *{color:var(--sd-danger,#c63430)!important}
+#ns-route-host #ns-settings #sc1 button.entry[role=switch],
+#ns-route-host #ns-settings #sc1 :is(#sr-plan,#sr-formats,#sr-transfer) label.entry{
+ display:flex!important;flex-direction:row!important;align-items:center;justify-content:space-between;gap:12px;width:100%!important;max-width:none!important;height:auto!important;box-sizing:border-box;text-align:left
+}
+#ns-route-host #ns-settings #sc1 button.entry[role=switch]{background:transparent!important;border-radius:0!important}
+#ns-route-host #ns-settings #sc1 button.entry[role=switch]::after,#ns-route-host #ns-settings #sc1 button.entry[role=switch]::before{content:none!important}
+#sc1 button.entry[role=switch] .grow{flex:1 1 auto;min-width:0}
+#sc1 .sr-switch{margin-left:auto}
+#ns-route-host #ns-settings #sc1 :is(#sr-plan,#sr-formats,#sr-transfer) :is(select,input[type=time]){
+ appearance:auto!important;width:auto!important;max-width:62%!important;min-width:0;min-height:40px!important;border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--soft,#e9eeeb);color:inherit;font:inherit
+}
+#ns-route-host #ns-settings #sc1 #sr-plan[hidden],#ns-route-host #ns-settings #sc1 #sr-plan label.entry[hidden]{display:none!important}
+#sc1 #sr-wifi{appearance:none;width:42px;height:24px;border-radius:24px;background:#88968e;border:none;padding:3px}
+#sc1 #sr-wifi:before{content:'';display:block;width:18px;height:18px;border-radius:50%;background:white}
+#sc1 #sr-wifi:checked{background:#326b56}
+#sc1 #sr-wifi:checked:before{transform:translateX(18px)}
+#sc1 #sr-amount{font-size:20px;font-variant-numeric:tabular-nums}
+#ns-route-host #ns-integrations #sdc1 .main>main{animation:none!important;transition:none!important}

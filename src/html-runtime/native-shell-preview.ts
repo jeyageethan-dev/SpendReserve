@@ -161,7 +161,8 @@ function syncBottomSignatureNav() {
 }
 
 let routeMotionTimer=0;
-function setActive(next: Route, push = false, fromSettings = false, restoreScroll?: number) {
+let restoreNativeLocation:(route:Route,sub:string|null,reset?:boolean)=>void;
+function setActive(next: Route, push = false, fromSettings = false, restoreScroll?: number, service?:string) {
   const routeChanged=next!==active;
   if (routeChanged) {
     const outgoingScroll = currentRouteScroll(active);
@@ -181,26 +182,27 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
       lastNonSettingsRoute = active;
     }
     if (active === 'settings' && !(next === 'integrations' && fromSettings)) resetSettingsSubpages?.();
-    if (active === 'integrations') resetIntegrationSubpages?.('overview');
+    // Reset on entry while the previous route is hidden.
   }
   if (next === 'integrations') {
     if (push) integrationsFromSettings = fromSettings;
   } else {
     integrationsFromSettings = false;
   }
+  if(service)restoreNativeLocation('integrations',service,true);
   Object.entries(roots).forEach(([route, root]) => {
     root.classList.toggle('is-active', route === next);
     root.classList.toggle('ns-from-settings', route === 'integrations' && next === 'integrations' && integrationsFromSettings);
   });
   active = next;
   if(push&&next==='settings'&&!fromSettings){resetInlineAction(roots.settings);resetSettingsSubpages?.();}
-  if(next==='integrations'&&(push||routeChanged)){resetInlineAction(roots.integrations);resetIntegrationSubpages?.((push?fromSettings:integrationsFromSettings)?'overview':'sheets');}
+  if(next==='integrations'&&!service&&(push||routeChanged)){resetInlineAction(roots.integrations);resetIntegrationSubpages?.((push?fromSettings:integrationsFromSettings)?'overview':'sheets');}
   if(routeChanged||push)refreshRouteStatus?.(next);
   refreshRouteProjection?.(next);
   if(routeChanged){
     window.clearTimeout(routeMotionTimer);
     Object.values(roots).forEach(root=>root.classList.remove('sd-route-entering'));
-    roots[next].classList.add('sd-route-entering');
+    if(next!=='integrations')roots[next].classList.add('sd-route-entering');
     routeMotionTimer=window.setTimeout(()=>roots[next].classList.remove('sd-route-entering'),150);
   }
   syncShellModalChrome?.();
@@ -425,7 +427,7 @@ async function start() {
     if(host){
       const stamp=state.drive?.confirmedAt;
       const date=stamp?new Date(stamp):null;
-      host.dataset.lastbackup=state.google!=='connected'?'Not connected':state.drive?.state==='review'?'Needs review':state.drive?.available!==true?'None yet':date&&Number.isFinite(date.getTime())?date.toLocaleString():'Time unavailable';
+      host.dataset.lastbackup=state.google!=='connected'?'Not connected':state.drive?.state==='review'?'Needs review':state.drive?.available!==true?'None yet':date&&Number.isFinite(date.getTime())?date.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' · '+date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}):'Time unavailable';
       const stampNode=host.querySelector('[data-service="lastbackup"]');
       if(stampNode&&stampNode.textContent!==host.dataset.lastbackup)stampNode.textContent=host.dataset.lastbackup;
     }
@@ -1172,7 +1174,29 @@ async function start() {
       },true);
       let backupPassword:string|null=null,backupDue=Infinity,backupTimer:number|undefined;
       let backupPlan:SessionSchedule={mode:'Daily',time:'02:00',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,day:'Monday',monthday:'1'};
-      const showBackupSchedule=()=>{const host=roots.settings.querySelector<HTMLElement>("#sc1");if(host)host.dataset.cadence=backupPassword===null?"Off":backupPlan.mode;return integrations.setSessionBackup({...backupPlan,mode:backupPassword===null?'Manual':backupPlan.mode,enabled:backupPassword!==null,next:backupPassword===null?'Not scheduled':new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue)});};
+      const syncPlan=()=>{
+        const panel=roots.settings.querySelector<HTMLElement>('#sr-plan');
+        if(!panel)return;
+        const enabled=backupPassword!==null;
+        panel.hidden=!enabled;
+        roots.settings.querySelector('[data-a="backup-toggle"]')?.setAttribute('aria-checked',String(enabled));
+        const freq=panel.querySelector<HTMLSelectElement>('#sr-freq')!;
+        const day=panel.querySelector<HTMLSelectElement>('#sr-day')!;
+        const time=panel.querySelector<HTMLInputElement>('#sr-time')!;
+        const wifi=panel.querySelector<HTMLInputElement>('#sr-wifi')!;
+        freq.value=backupPlan.mode;time.value=backupPlan.time;wifi.checked=backupPlan.network==='wifi';
+        wifi.parentElement!.hidden=!backupNetworkSupported(reportedBackupNetwork());
+        const days=()=>{
+          day.parentElement!.hidden=freq.value==='Daily';
+          const weekly=freq.value==='Weekly';
+          const items=weekly?['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']:[...Array.from({length:31},(_,i)=>String(i+1)),'last'];
+          day.replaceChildren(...items.map(x=>new Option(x==='last'?'Last day':x,x)));
+          day.value=weekly?backupPlan.day:backupPlan.monthday;
+        };
+        freq.onchange=days;days();
+      };
+      roots.settings.addEventListener('sr-plan-ready',syncPlan);
+      const showBackupSchedule=()=>{syncPlan();const host=roots.settings.querySelector<HTMLElement>("#sc1");if(host)host.dataset.cadence=backupPassword===null?"Off":backupPlan.mode;return integrations.setSessionBackup({...backupPlan,mode:backupPassword===null?'Manual':backupPlan.mode,enabled:backupPassword!==null,next:backupPassword===null?'Not scheduled':new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue)});};
       const stopBackupSchedule=(render=true)=>{backupPassword=null;backupDue=Infinity;if(backupTimer!==undefined)window.clearInterval(backupTimer);backupTimer=undefined;if(render&&!stageInvalidated)showBackupSchedule();};
       window.addEventListener('pagehide',()=>stopBackupSchedule(false),{once:true});
       const uploadEncryptedDriveBackup=async(pass:string,network?:'any'|'wifi',automatic=false)=>{
@@ -1190,6 +1214,19 @@ async function start() {
         catch{if(productionWorkspaceBuild)void stageClient().functions.invoke('send-web-push',{body:{type:'backup'}}).catch(()=>{});stopBackupSchedule();feedback('Automatic backup paused: upload not confirmed. Check Drive status before enabling again.','warning');}
         finally{qaToolsBusy=false;}
       };
+      addTool('Automatic backup',async()=>{
+        if(backupPassword!==null){stopBackupSchedule();return 'Automatic backup off.'}
+        requireClean();
+        const state=await deliveryInvoke('status');
+        if(state.google!=='connected'||state.drive.state!=='ready')throw Error('Drive connection not ready');
+        const pass=await askBackupPassphrase(true);if(pass===null)return;
+        requireClean();
+        backupDue=nextScheduledBackupAt(Date.now(),backupPlan);
+        backupPassword=pass;
+        backupTimer=window.setInterval(()=>void tickBackup(),30000);
+        showBackupSchedule();
+        return 'Automatic backup on for this unlocked session.';
+      });
       addTool('Save backup schedule',async()=>{
         const field=window.__spendDeskIntegrationsC1?.snapshot().scheduleDraft;
         if(!field)throw Error('Schedule is unavailable');
@@ -1337,7 +1374,7 @@ async function start() {
         feedback('This setting is not connected yet.','warning');
       };
       const periodRows=()=> {
-        const month=roots.settings.querySelector<HTMLInputElement>('#sr-month')?.value;
+        const month=roots.settings.querySelector<HTMLSelectElement>('#sr-month')?.value;
         if(!month||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('Select a month');
         return {month,rows:current().transactions.filter(t=>t.date.slice(0,7)===month)};
       };
@@ -1349,7 +1386,7 @@ async function start() {
           const {rows}=periodRows();
           const pdf=roots.settings.querySelector('[data-a="pdfexport"]');
           const total=pdf?rows.length:exportCsv(rows).count;
-          label=total+' of '+rows.length;
+          label=total===rows.length?String(total):total+' of '+rows.length;
           if(total<rows.length)label+=' · linked or special rows excluded';
         }catch{}
         if(count.textContent!==label)count.textContent=label;
@@ -1428,8 +1465,7 @@ async function start() {
             stop(event);
             const destination=action.slice(8);
             if(['history','schedule'].includes(destination)&&roots.settings.querySelector<HTMLElement>('#sc1')?.dataset.drive!=='Connected'){feedback('Connect Google Drive first.','info');return}
-            setActive('integrations',true,true);
-            restoreNativeLocation('integrations',destination);
+            setActive('integrations',true,true,undefined,destination);
             const url=new URL(location.href);
             url.searchParams.set('sub',destination);
             history.replaceState({...history.state,sub:destination,serviceEntry:true,subDepth:0},'',url);
@@ -1439,7 +1475,30 @@ async function start() {
           if(action==='signout'){stop(event);void signOut();return;}
           if(action==='profile'||action==='close')return;
           if(action==='pickphoto'||action==='removephoto'){const source=window.__spendDeskSettingsC1?.snapshot();if(extendedQASettings()&&source?.page==='account'&&source.dialog==='profile')return;unavailable(event);return;}
-          if(action.startsWith('date:')){stop(event);const format=action.slice(5);if(!extendedQASettings()||!validDateFormat(format)){feedback('Date format changes are unavailable for this account.','warning');return;}if(window.__spendDeskSettingsC1?.snapshot().dateFormat===format&&validDateFormat(savedDateFormat))return;saveSettingsFromPage({dateFormat:format},b);return;}
+          if(action==='formats-save'){
+            stop(event);
+            const currency=root.querySelector<HTMLSelectElement>('#sccurrency')!.value;
+            const dateFormat=root.querySelector<HTMLSelectElement>('#sr-date')!.value;
+            if(!validDateFormat(dateFormat)||!/^[A-Z]{3}$/.test(currency))return;
+            saveSettingsFromPage({currency,dateFormat},b);return;
+          }
+          if(action==='backup-toggle'){
+            stop(event);
+            if(backupPassword===null&&root.querySelector<HTMLElement>('#sc1')?.dataset.drive!=='Connected'){feedback('Connect Google Drive first.','info');return}
+            openTool('Automatic backup',b);return;
+          }
+          if(action==='plan-save'){
+            stop(event);
+            if(backupPassword===null||qaToolsBusy)return;
+            const mode=root.querySelector<HTMLSelectElement>('#sr-freq')!.value as SessionSchedule['mode'];
+            const day=root.querySelector<HTMLSelectElement>('#sr-day')!.value;
+            const time=root.querySelector<HTMLInputElement>('#sr-time')!.value;
+            const wifi=root.querySelector<HTMLInputElement>('#sr-wifi')!.checked;
+            const plan:SessionSchedule={...backupPlan,mode,time,network:wifi?'wifi':'any',day:mode==='Weekly'?day:backupPlan.day,monthday:mode==='Monthly'?day:backupPlan.monthday};
+            try{backupDue=nextScheduledBackupAt(Date.now(),plan);backupPlan=plan;showBackupSchedule();feedback('Schedule saved for this session.','success');}
+            catch{feedback('Choose a valid time and day.','warning')}
+            return;
+          }
           if(action==='save'){stop(event);saveNativeSettingsDialog(b);return;}
           if(action==='addcat'||action==='rename'||action==='remove'){const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&action!=='addcat'){const category=source.categories.find(c=>String(c.id)===String(source.selected));if(!category||category.id==='cat-salary'||(category.used||0)>0){stop(event);feedback('This category is protected or used by existing records.','warning');return;}}if(source?.page==='categories'||source?.page==='category')return;unavailable(event);return;}
           if(action==='confirmremove'){stop(event);const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&source.dialog==='remove'&&source.selected!==undefined)saveSettingsFromPage({category:{op:'remove',id:String(source.selected)}},b);else feedback('No category selected.','warning');return;}
@@ -1497,7 +1556,7 @@ async function start() {
       },true);
       document.addEventListener('change',event=>{
         const el=event.target as HTMLElement;
-        if(el.closest('#ns-settings')&&el.id==='sccurrency'&&el instanceof HTMLSelectElement){stop(event);const currency=el.value;const previous=engine.store.getState().settings.currency;el.value=previous;if(currency===previous)return;if(!/^[A-Z]{3}$/.test(currency)){feedback('Choose a valid currency.','warning');return;}saveSettingsFromPage({currency},el);}
+        if(el.closest('#sr-formats')){event.stopImmediatePropagation();el.closest('#sr-formats')!.dispatchEvent(new Event('sr-preview'));return;}
         else if(el.closest('#ns-settings,#ns-integrations')&&el instanceof HTMLInputElement&&el.type==='file'){const source=window.__spendDeskSettingsC1?.snapshot();if(el.id==='scphoto'&&extendedQASettings()&&source?.page==='account'&&source.dialog==='profile')return;unavailable(event);}
       },true);
       document.addEventListener('keydown',event=>{const el=event.target as HTMLElement;if(el.closest('#ns-settings')&&el.id==='scname'&&event.key==='Enter'){stop(event);saveNativeSettingsDialog();}},true);
@@ -1855,7 +1914,8 @@ async function start() {
   };
 
   const unsubscribe = engine.store.subscribe(updateAll);
-  const restoreNativeLocation=(route:Route,sub:string|null)=>{
+  restoreNativeLocation=(route:Route,sub:string|null,reset=false)=>{
+    if(reset)subpageHistoryDepth.integrations=0;
     if(route!=='settings'&&route!=='integrations')return;
     suppressSubpageHistory=true;resetInlineAction(roots[route]);
     if(route==='settings'){

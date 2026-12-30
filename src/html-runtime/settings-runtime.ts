@@ -8,7 +8,7 @@ import type { ThemePreference } from '../design-system/tokens';
 import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboard-header';
 import { installContextualAddMenu, transactionAddItems } from './shared-contextual-add';
 import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCalendar, openSharedAccountMenu, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
-import type { VerifiedSignInMethod, DateFormat } from './stage-settings-access';
+import { formatRecordDate, validDateFormat, type VerifiedSignInMethod, type DateFormat } from './stage-settings-access';
 import type { CategoryDef } from '../lib/storage';
 import { smartWalletOverview, type SmartWallet } from '../lib/smartWallets';
 import { getSupabase } from '../lib/supabase';
@@ -204,8 +204,36 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
         </div>
         <p class="privacy sd-privacy-note"><span aria-hidden="true">✓</span><span>Your data stays in your personal workspace. Clearing data requires confirmation.</span></p>`;
     }
-    const period=root.querySelector<HTMLInputElement>('#sr-month');
-    if(period&&!period.dataset.ready){const today=new Date();period.value=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0');period.dataset.ready='yes';period.dispatchEvent(new Event('change',{bubbles:true}));}
+    const period=root.querySelector<HTMLSelectElement>('#sr-month');
+    if(period&&!period.dataset.ready){
+      const today=new Date();
+      const months=new Set((engine.store.getState().workspace?.transactions||[]).map(t=>t.date.slice(0,7)));
+      for(let i=0;i<12;i++){
+        const dt=new Date(today.getFullYear(),today.getMonth()-i,1);
+        months.add(dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0'));
+      }
+      for(const key of Array.from(months).sort().reverse()){
+        const date=new Date(key+'-01T12:00:00');
+        if(Number.isFinite(date.getTime()))period.add(new Option(date.toLocaleDateString('en-GB',{month:'long',year:'numeric'}),key));
+      }
+      period.value=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0');
+      period.dataset.ready='yes';period.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    const formats=root.querySelector<HTMLElement>('#sr-formats');
+    if(formats&&!formats.dataset.ready){
+      formats.dataset.ready='yes';
+      const preview=()=>{
+        const currency=formats.querySelector<HTMLSelectElement>('#sccurrency')!.value;
+        const date=formats.querySelector<HTMLSelectElement>('#sr-date')!.value;
+        const now=new Date();
+        const iso=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+        if(validDateFormat(date))setText(formats.querySelector('#sr-example'),formatRecordDate(iso,date));
+        if(/^[A-Z]{3}$/.test(currency))setText(formats.querySelector('#sr-amount'),new Intl.NumberFormat('en-GB',{style:'currency',currency}).format(12500));
+      };
+      formats.addEventListener('sr-preview',preview);preview();
+    }
+    const plan=root.querySelector<HTMLElement>('#sr-plan');
+    if(plan&&!plan.dataset.ready){plan.dataset.ready='yes';plan.dispatchEvent(new Event('sr-plan-ready',{bubbles:true}));}
     void syncNativePushCard();
     root.querySelectorAll<HTMLElement>('[data-service]').forEach(node=>{
       const value=root.dataset[node.dataset.service!];

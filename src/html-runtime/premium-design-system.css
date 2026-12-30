@@ -371,7 +371,7 @@ html.dark #sdc1auth .app {
    P9: Premium Adaptive Toggle Switch (44x26px, 20px thumb, 220ms)
    ========================================================================== */
 #ns-route-host button.switch,
-#ns-route-host [role="switch"] {
+#ns-route-host [role="switch"]:not(.entry) {
   position: relative !important;
   width: 44px !important;
   min-width: 44px !important;
@@ -387,12 +387,12 @@ html.dark #sdc1auth .app {
 }
 
 #ns-route-host button.switch.on,
-#ns-route-host [role="switch"][aria-checked="true"] {
+#ns-route-host [role="switch"]:not(.entry)[aria-checked="true"] {
   background-color: var(--sd-switch-on) !important;
 }
 
 #ns-route-host button.switch::after,
-#ns-route-host [role="switch"]::after {
+#ns-route-host [role="switch"]:not(.entry)::after {
   content: "" !important;
   position: absolute !important;
   top: 3px !important;
@@ -407,7 +407,7 @@ html.dark #sdc1auth .app {
 }
 
 #ns-route-host button.switch.on::after,
-#ns-route-host [role="switch"][aria-checked="true"]::after {
+#ns-route-host [role="switch"]:not(.entry)[aria-checked="true"]::after {
   transform: translateX(18px) !important;
 }
 
