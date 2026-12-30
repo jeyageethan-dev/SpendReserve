@@ -223,6 +223,7 @@ function install() {
 
   const render = (initialNotice = '') => {
     root.dataset.page = page;
+    document.title = page === 'signin' ? 'Log in — SpendReserve' : page === 'signup' ? 'Create account — SpendReserve' : 'SpendReserve';
     const heading = (t: string, s: string) => `<div class="heading"><h1>${t}</h1><p>${s}</p></div>`;
     const social = `<button type="button" class="google" data-a="google">${googleSvg} Continue with Google</button><div class="sep">or continue with email</div>`;
     let c = '';
@@ -263,9 +264,9 @@ function install() {
     page = next;
     submitting = false;
     let url = new URL(location.href);
-    const productionRoute = /\/spend-desk\/(?:login|signup)\//.test(location.pathname);
+    const productionRoute = /^\/SpendReserve\/(?:(?:login|signup)\/)?(?:index\.html)?$/.test(location.pathname);
     if (productionRoute && (next === 'welcome' || next === 'signin' || next === 'signup')) {
-      const root = new URL('/spend-desk/', location.origin);
+      const root = new URL('/SpendReserve/', location.origin);
       url = next === 'welcome' ? root : new URL(next === 'signin' ? 'login/' : 'signup/', root);
     } else {
       if (next === 'welcome') url.searchParams.delete('page');
@@ -280,6 +281,7 @@ function install() {
 
   window.addEventListener('popstate', () => {
     const next = initialPageFromUrl();
+    trail.length = 0;
     if (next !== page) {
       page = next;
       submitting = false;
