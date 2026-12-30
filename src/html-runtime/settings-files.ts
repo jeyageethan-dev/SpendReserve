@@ -75,7 +75,7 @@ export function printStatement(all:Transaction[],currency:string,month:string,lo
     article{background:#e7f0eb;margin:16px 0;padding:18px;border-radius:10px}article b{display:block;font-size:17px;margin-top:5px}
     main{display:grid;grid-template-columns:1fr 1fr;gap:26px}footer{margin-top:auto;padding-top:15px;color:#576960}
     table{border-collapse:collapse;margin-top:16px;width:100%;table-layout:fixed;font-size:11px}
-    td,th{text-align:left;padding:5px 3px;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #dce6e0;overflow-wrap:anywhere}
+    td,th{text-align:left;padding:5px 3px;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #dce6e0;overflow-wrap:anywhere}.card-method{color:#456681;font-weight:650}
     th{background:#e7f0eb}td:nth-child(n+5),th:nth-child(n+5){text-align:right}th:first-child{width:6%}th:nth-child(2){width:22%}
     button{display:block;margin:16px auto;background:#326b56;border:none;padding:12px 24px;color:white;border-radius:8px}
     @media print{button{display:none}body{background:white}section{margin:0;break-after:page}section:last-child{break-after:auto}tr{break-inside:avoid}*{print-color-adjust:exact}}
@@ -107,7 +107,7 @@ export function printStatement(all:Transaction[],currency:string,month:string,lo
     const line=add(el,'div','','row');add(line,'span',name.slice(0,45));add(line,'b',fmt(value));
   }
   function foot(el:HTMLElement,n:number){
-    const f=add(el,'footer');add(f,'span','Generated '+new Date().toLocaleDateString('en-GB'));add(f,'span','Amounts in '+currency);add(f,'span',n+' / '+pages);
+    const f=add(el,'footer');add(f,'span','Generated '+new Date().toLocaleDateString('en-GB'));add(f,'span',n+' / '+pages);
   }
   const first=page(1),metrics=add(first,'article');
   for(const [label,n] of [['Income',income],['Expenses',spent],['Net flow',income-spent]] as const)add(add(metrics,'div',label,label==='Expenses'||n<0?'negative':''),'b',fmt(n));
@@ -137,7 +137,10 @@ export function printStatement(all:Transaction[],currency:string,month:string,lo
     const body=add(table,'tbody');
     for(const {t,v,balance:total} of ledger.slice(i,i+perPage)){
       const tr=add(body,'tr');
-      for(const val of [t.date.slice(8),t.notes||t.salaryMovement||'—',t.category,t.paymentMethod,v>0?fmt(v):'—',v<0?fmt(-v):'—',fmt(total)])add(tr,'td',val);
+      for(const [index,val] of [t.date.slice(8),t.notes||t.salaryMovement||'—',t.category,t.paymentMethod,v>0?fmt(v):'—',v<0?fmt(-v):'—',fmt(total)].entries()){
+        const cell=add(tr,'td',val);
+        if(index===3&&/card/i.test(t.paymentMethod||'')){cell.className='card-method';}
+      }
     }
     if(i+perPage>=ledger.length)row(el,'Closing cumulative net flow',balance);
     foot(el,2+i/perPage);
