@@ -1,4 +1,6 @@
 (() => {
+  // The native shell owns period selection, bulk actions and deletion.
+  if (document.documentElement.dataset.nativeShellPreview || document.getElementById('ns-route-host')) return;
   const style = document.createElement('style');
   style.textContent = '#final6 .bulk-three{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important}#final6 .bulkbar{align-items:center;gap:10px;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:12px}#final6 .bulkbar span{flex:1;font-weight:650;color:var(--green)}#final6 .bulkbar button{border:0;background:none;color:var(--green);font-weight:650;padding:5px}#final6 .bulkbar button:last-child{color:#b33e3e}#final6 .entry.bulk-selected{background:var(--soft);border-radius:7px;padding-left:8px;padding-right:8px}';
   document.head.appendChild(style);

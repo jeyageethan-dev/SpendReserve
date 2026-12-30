@@ -504,9 +504,9 @@ function normalizeTransactionTabs(root: HTMLElement): void {
 function enforceSharedTheme(root: HTMLElement): void {
   const app = root.querySelector<HTMLElement>('.app'); if (!app) return;
   const preference = readThemePreference(); const resolved = resolveTheme(preference);
-  applyThemePreference(preference, false);
+  if(document.documentElement.classList.contains('dark')!==(resolved==='dark'))applyThemePreference(preference, false);
   app.classList.toggle('dark', resolved === 'dark');
-  app.dataset.themePreference = preference;
+  if(app.dataset.themePreference!==preference)app.dataset.themePreference = preference;
 }
 
 /** Applies one shared visual shell to source-owned documents without altering
@@ -514,7 +514,13 @@ function enforceSharedTheme(root: HTMLElement): void {
 export function installSharedNativePrecision(root: HTMLElement): void {
   const sync = () => { enforceSharedTheme(root); normalizeDateButton(root); normalizeCalendar(root); normalizeNavIcons(root); normalizeSharedMenus(root); normalizeRecordToolbar(root); normalizeTransactionTabs(root); };
   sync();
-  const observer = new MutationObserver(sync); observer.observe(root, { childList: true, subtree: true });
+  // Skip text-only amount animation and never observe our own normalization writes.
+  const observer = new MutationObserver(changes=>{
+    if(!changes.some(c=>Array.from(c.addedNodes).some(n=>n.nodeType===1)))return;
+    observer.disconnect();
+    try{sync()}finally{observer.observe(root,{childList:true,subtree:true})}
+  });
+  observer.observe(root, { childList: true, subtree: true });
   document.addEventListener('click', event => {
     const target = event.target as HTMLElement;
     if (!root.contains(target)) return;

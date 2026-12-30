@@ -29,8 +29,8 @@ export const applyThemePreference = (preference: ThemePreference, persist = true
   // prevents an immutable source page from flashing its built-in light fixture
   // before its native runtime has restored the persisted appearance.
   root.classList.toggle('sd-theme-prepaint-dark', resolved === 'dark');
-  root.style.colorScheme = resolved;
-  root.dataset.themePreference = preference;
+  if(root.style.colorScheme!==resolved)root.style.colorScheme = resolved;
+  if(root.dataset.themePreference!==preference)root.dataset.themePreference = preference;
   if (persist) {
     try { localStorage.setItem(THEME_STORAGE_KEY, preference); } catch {}
   }

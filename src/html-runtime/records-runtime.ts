@@ -7,7 +7,7 @@ import { finishModalExit } from './interaction-motion';
 import { commitRecordsM15, patchM15Rows } from './records-dom';
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
 import type { Transaction } from '../types/finance';
-import { getLocalDateString, getPresetRange } from '../lib/calculations';
+import { isCarryForwardTransaction, getLocalDateString, getPresetRange } from '../lib/calculations';
 import { SpendDeskApplicationEngine } from './application-engine';
 import { completedPageFor, decorateCompletedNavigation, navigateCompletedPreview, navigateToAuthentication, openContextualTransactionAdd } from './cumulative-preview';
 import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboard-header';
@@ -115,7 +115,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
     const rows = (salaryOn?bySource(transactions,salaryFilter):transactions).map(transaction => {
       const id = sourceIdFor(transaction); engineIdBySourceId.set(id, transaction.id);
       const signed = transaction.type === 'cash_added' ? transaction.amount : -transaction.amount;
-      return [id, transaction.notes.trim() || transaction.category, transaction.paymentMethod === 'Card' ? 'Card' : 'Cash', signed, transaction.date, toSourceTime(transaction.time), transaction.category, iconFor(transaction), isInternalMovement(transaction), ledger?fundingLabel(transaction,ledger):undefined] as SourceRow;
+      return [id, transaction.notes.trim() || transaction.category, transaction.paymentMethod === 'Card' ? 'Card' : 'Cash', signed, transaction.date, toSourceTime(transaction.time), transaction.category, iconFor(transaction), isInternalMovement(transaction)||isCarryForwardTransaction(transaction), ledger?fundingLabel(transaction,ledger):undefined] as SourceRow;
     });
     const stage = engine.workspace.isStageWorkspace();
     const signature = JSON.stringify([stage ? getLocalDateString() : null, rows]);

@@ -167,7 +167,14 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     if (!panel || !toolbar) return;
     panel.querySelector('.sd-lending-selection-head')?.remove();
     root.querySelector('.sd-lending-management')?.remove();
-    if(selectionMode)root.querySelectorAll<HTMLDetailsElement>('.sd-person-group').forEach(group=>{group.open=true;});
+    root.querySelectorAll<HTMLDetailsElement>('.sd-person-group').forEach(group=>{
+      const ids=Array.from(group.querySelectorAll<HTMLElement>('[data-record]'),r=>Number(r.dataset.record));
+      const count=ids.filter(id=>selectedSourceIds.has(id)).length;
+      const summary=group.querySelector('summary')!;
+      if(selectionMode)summary.setAttribute('aria-checked',count===0?'false':count===ids.length?'true':'mixed');
+      else summary.removeAttribute('aria-checked');
+      if(selectionMode)summary.setAttribute('role','checkbox');else summary.removeAttribute('role');
+    });
     const visibleIds = new Set(visibleSourceIds());
     selectedSourceIds.forEach(id => { if (!engineIdBySourceId.has(id) || !visibleIds.has(id)) selectedSourceIds.delete(id); });
     toolbar.hidden = selectionMode;
@@ -492,6 +499,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   document.addEventListener('pointermove',event=>{if(Math.hypot(event.clientX-pressX,event.clientY-pressY)>10)window.clearTimeout(selectionPressTimer);},{capture:true,signal:abort.signal});
   document.addEventListener('pointerdown', event => {
     const groupSummary = (event.target as HTMLElement).closest<HTMLElement>('.sd-person-group > summary');
+    if(groupSummary)suppressSelectionClick=false;
     if (groupSummary && root.contains(groupSummary) && event.button === 0 && event.pointerType !== 'mouse') {
       pressX=event.clientX; pressY=event.clientY; window.clearTimeout(selectionPressTimer);
       selectionPressTimer=window.setTimeout(()=>{
@@ -583,7 +591,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const decorateGroups=()=>{
     const list=root.querySelector<HTMLElement>('#f6list');if(!list)return;
     const entries=[...list.querySelectorAll<HTMLButtonElement>('.entry[data-record]')];if(!entries.length)return;
-    if(entries.every(e=>e.closest('.sd-unified-contact'))&&list.dataset.groupSelection===String(selectionMode))return;
+    if(entries.every(e=>e.closest('.sd-unified-contact')))return;
     const data=new Map(bridge.getRows().map(x=>[x.id,x]));
     const records=new Map((engine.store.getState().workspace?.lendItems||[]).map(x=>[x.id,x]));
     list.dataset.groupSelection=String(selectionMode);
@@ -594,14 +602,24 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     const frag=document.createDocumentFragment();
     for(const [k,items] of groups){
       const first=data.get(Number(items[0].dataset.record))!;
-      const wrap=document.createElement('details');wrap.className='sd-person-group sd-unified-contact';wrap.dataset.person=k;wrap.open=selectionMode||openContacts.has(k);
+      const wrap=document.createElement('details');wrap.className='sd-person-group sd-unified-contact';wrap.dataset.person=k;wrap.open=openContacts.has(k);
 
       const summary=document.createElement('summary');
       summary.addEventListener('click',event=>{
-        if(selectionMode)return;event.preventDefault();
+        event.preventDefault();
+        if(selectionMode){
+          if(suppressSelectionClick){suppressSelectionClick=false;return;}
+          const ids=items.map(row=>Number(row.dataset.record)),all=ids.every(id=>selectedSourceIds.has(id));
+          ids.forEach(id=>all?selectedSourceIds.delete(id):selectedSourceIds.add(id));
+          renderBulkSelection();return;
+        }
         const opening=wrap.dataset.contactOpening==='false'||(!wrap.open&&wrap.dataset.contactOpening!=='true');
         if(opening){openContacts.clear();openContacts.add(k);list.querySelectorAll<HTMLDetailsElement>('details.sd-unified-contact[open]').forEach(other=>{if(other!==wrap&&other.dataset.contactOpening!=='false')toggleContact(other,false);});}else openContacts.delete(k);
         toggleContact(wrap,opening);
+      });
+      summary.addEventListener('contextmenu',e=>{
+        e.preventDefault();selectionMode=true;suppressSelectionClick=false;
+        items.forEach(item=>selectedSourceIds.add(Number(item.dataset.record)));renderBulkSelection();
       });
       const avatar=node('span','sd-contact-avatar',(first.name.trim()[0]||'?').toUpperCase());
       const copy=node('span','sd-person-copy');copy.append(node('b','',first.name||'Unnamed'),node('small','',items.length+' records'));
@@ -656,7 +674,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     decorateCompletedNavigation(root);
     installLendingDeletionAction();
     const panel = root.querySelector<HTMLElement>('.panel:has(.toolbar)');
-    if (panel && options.persistentShell && (selectionMode ? !panel.querySelector('.sd-lending-selection-head') || Boolean(panel.querySelector('.entry:not(.sd-lending-selection-row)')) : Boolean(panel.querySelector('[data-sd-lend-selection="start"]')))) renderBulkSelection();
+    if (panel && options.persistentShell && (selectionMode ? !panel.querySelector('.sd-lending-selection-head') || Boolean(panel.querySelector('.entry[data-record]:not(.sd-lending-selection-row)')) : Boolean(panel.querySelector('[data-sd-lend-selection="start"]')))) renderBulkSelection();
   });});
   navigationObserver.observe(root, { childList: true, subtree: true });decorateGroups();decorateNames();decoratePersonAction();
   const dispose = () => { closePersonMenu();window.clearTimeout(selectionPressTimer); abort.abort(); cancelAnimationFrame(personDateFrame); personDateResize.disconnect(); personDateTheme.disconnect(); cancelAnimationFrame(navigationFrame); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };

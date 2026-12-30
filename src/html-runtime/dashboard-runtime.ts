@@ -7,7 +7,7 @@ import { canUndoLocally, deleteTransactionsWithUndo } from './undo-delete';
 import { hasChangedFields } from './final-native-polish';
 import './dashboard-refinements.css';
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
-import { getLocalDateString } from '../lib/calculations';
+import { isCarryForwardTransaction, getLocalDateString } from '../lib/calculations';
 import type { Transaction } from '../types/finance';
 import { SpendDeskApplicationEngine } from './application-engine';
 import { completedPageFor, decorateCompletedNavigation, navigateCompletedPreview, navigateToAuthentication } from './cumulative-preview';
@@ -61,7 +61,6 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   let editing: string|null = null, submitting = false, closing = false;
   let receipt = '', receiptMeta: Transaction['receiptMetadata'], photoRevision = 0, photoLoading = false;
   let trigger: HTMLElement|null = null, lastModal: HTMLElement|null = null;
-  let telegramPopover: HTMLElement|null = null;
   let calendar: HTMLElement|null = null, calendarTrigger: HTMLElement|null = null, calendarForm = false;
   let calendarDate = getLocalDateString(), calendarEnd = calendarDate, month = new Date(), picking = false;
   let chipsRevision = 0, observedScope = engine.workspace.getScope();
@@ -128,12 +127,11 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     return { today, monthLabel: now.toLocaleDateString('en-GB',{month:'long',year:'numeric'}), daysLeft: `${days} days left` };
   };
 
-  function projectTelegramStatus(){
-    const state=engine.store.getState().integrations.telegram;
-    const label=state==='connected'?'Connected':state==='disconnected'?'Not connected':'Checking…';
+  function projectSheetsStatus(){
+    const state=engine.store.getState().integrations.googleSheets;
+    const label=state==='connected'?'Connected':state==='disconnected'?'Connect':'Checking…';
     const telegram=$<HTMLElement>('.telegram .row:last-child');
     if(telegram&&telegram.textContent?.trim()!==label){telegram.innerHTML='<span class="dot" style="background:'+(state==='connected'?'var(--sd-income,#326B56)':'var(--muted)')+'"></span>'+label;}
-    const pop=telegramPopover?.querySelector('.sd5-telegram-status span:last-child');if(pop&&pop.textContent!==label)pop.textContent=label;
   }
   function projectFinancials() {
     const state = engine.store.getState(), workspace = state.workspace; if (!workspace) return;
@@ -164,7 +162,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       const period=panel.querySelectorAll<HTMLElement>(':scope > .row.tiny:nth-child(2) span');period[0].textContent=now.toLocaleDateString('en-GB',{month:'long',year:'numeric'});period[1].textContent=`${days} days left`;
       panel.querySelector<HTMLElement>('[data-dialog]')!.textContent=budget>0?'Edit budget':'Set budget';
     }
-    projectTelegramStatus();
+    projectSheetsStatus();
     const syncLabel=$('.header [data-pop="sync"] .dateword:last-of-type');if(syncLabel)syncLabel.textContent=state.sync.phase==='queued'?'Saved locally':'Local';
     const date=$('.header [data-pop="calendar"] .dateword');if(date)date.textContent=(workspaceDate()?'':'Today, ')+prettyDate(today).replace(/ \d{4}$/,'');
   }
@@ -176,7 +174,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   }
   function sync(){const state=engine.store.getState();if(!state.workspace)return;
     const salaryOn=salaryEnabled(engine),ledger=salaryOn?salaryLedger(state.workspace.transactions):null;
-    bridge.setProjection((salaryOn?bySource(state.workspace.transactions,salaryFilter):state.workspace.transactions).map(t=>[(t.notes.trim()||t.category),t.paymentMethod==='Card'?'Card':'Cash',t.type==='cash_added'?t.amount:-t.amount,t.date,iconFor(t),t.id,t.time,ledger?fundingLabel(t,ledger):'',isInternalMovement(t)]),state.workspace.budget.monthlyBudget,projectionMeta(projectionDate()));$('.app')?.classList.toggle('dark',resolveTheme(readThemePreference())==='dark');removeSourceDemoRows();projectFinancials();enhance();
+    bridge.setProjection((salaryOn?bySource(state.workspace.transactions,salaryFilter):state.workspace.transactions).map(t=>[(t.notes.trim()||t.category),t.paymentMethod==='Card'?'Card':'Cash',t.type==='cash_added'?t.amount:-t.amount,t.date,iconFor(t),t.id,t.time,ledger?fundingLabel(t,ledger):'',isInternalMovement(t)||isCarryForwardTransaction(t)]),state.workspace.budget.monthlyBudget,projectionMeta(projectionDate()));$('.app')?.classList.toggle('dark',resolveTheme(readThemePreference())==='dark');removeSourceDemoRows();projectFinancials();enhance();
   }
 
   async function chips(){const panel=$('.records-enhanced');if(!panel)return;
@@ -312,16 +310,6 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     listen('keydown',((event:KeyboardEvent)=>{if((event.shiftKey&&event.key==='Enter')||event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))select(event);else if(event.key==='Escape'&&$('.sd5-m15-management')&&!activeModal()){stop(event);$('[data-sd5-exit-selection]')?.click();}}) as EventListener,true);
     const observer=new MutationObserver(()=>decorateDashboardBulk());observer.observe(root,{childList:true,subtree:true});abort.signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
   }
-  function closeTelegramPopover(){telegramPopover?.remove();telegramPopover=null;$<HTMLElement>('[data-pop="telegram"]')?.setAttribute('aria-expanded','false');}
-  function openTelegramPopover(button:HTMLElement){
-    if(telegramPopover){closeTelegramPopover();return;}
-    const app=$('.app')!,triggerRect=button.getBoundingClientRect(),appRect=app.getBoundingClientRect();
-    const value=engine.store.getState().integrations.telegram;const status=value==='connected'?'Connected':value==='disconnected'?'Not connected':'Checking…';
-    const pop=document.createElement('div');pop.className='pop sd5-telegram-pop';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','Telegram alerts');
-    pop.innerHTML=`<div class="sd5-telegram-head"><b>Telegram alerts</b><button type="button" data-close-telegram aria-label="Close Telegram alerts">×</button></div><div class="sd5-telegram-status"><span class="dot"></span><span>${status}</span></div><div class="rule"></div><button type="button" class="sd5-telegram-settings" data-telegram-settings>Manage settings ${bridge.icon('Right')}</button>`;
-    app.append(pop);const left=Math.max(8,Math.min(app.clientWidth-pop.offsetWidth-8,triggerRect.right-appRect.left-pop.offsetWidth));let top=triggerRect.bottom-appRect.top+5;if(top+pop.offsetHeight>app.clientHeight-8)top=Math.max(8,triggerRect.top-appRect.top-pop.offsetHeight-5);pop.style.left=left+'px';pop.style.top=top+'px';telegramPopover=pop;button.setAttribute('aria-expanded','true');pop.querySelector<HTMLElement>('button')?.focus({preventScroll:true});
-  }
-
   // The approved record-sheet handler focuses its close button. Some WebKit
   // versions scroll the underlying `.content` container as a side effect,
   // even though the sheet is an overlay. Keep the user's exact reading
@@ -350,9 +338,8 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     if (row && root.contains(row)) preserveRecordScroll(row);
   }, true);
 
-  listen('click',(async(event:MouseEvent)=>{const target=event.target as HTMLElement;if(!root.contains(target)){closeTelegramPopover();return;}const navTarget=target.closest<HTMLElement>('[data-page],.nav,.tab');const route=completedPageFor(target);if(navTarget){stop(event);if(route)navigateCompletedPreview(route);return;}const b=target.closest<HTMLElement>('button');
+  listen('click',(async(event:MouseEvent)=>{const target=event.target as HTMLElement;if(!root.contains(target)){return;}const navTarget=target.closest<HTMLElement>('[data-page],.nav,.tab');const route=completedPageFor(target);if(navTarget){stop(event);if(route)navigateCompletedPreview(route);return;}const b=target.closest<HTMLElement>('button');
     if(b?.dataset.sdDashboardCancel){stop(event);$('[data-sd5-exit-selection]')?.click();return;}
-    if(telegramPopover&&!telegramPopover.contains(target)&&b?.dataset.pop!=='telegram')closeTelegramPopover();
     if(calendar&&(calendar.contains(target)||target===calendar)){stop(event);if(target===calendar||b?.dataset.act==='closepop'){await closeCalendar();return;}if(b?.dataset.year)month.setFullYear(month.getFullYear()+Number(b.dataset.year));if(b?.dataset.act==='prev'||b?.dataset.act==='next')month.setMonth(month.getMonth()+(b.dataset.act==='prev'?-1:1),1);if(b?.dataset.day){if(calendarForm||!picking){calendarDate=calendarEnd=b.dataset.day;picking=!calendarForm;}else{[calendarDate,calendarEnd]=[calendarDate,b.dataset.day].sort();picking=false;}}if(b?.dataset.act==='done'){if(calendarForm){$<HTMLInputElement>('#sd5date')!.value=calendarDate;$<HTMLInputElement>('#sd5date')!.dispatchEvent(new Event('change'));$('[data-form-date] span')!.textContent=prettyDate(calendarDate);}else{bridge.setFilters({range:[calendarDate,calendarEnd]});void chips();}await closeCalendar();return;}drawCalendar();return;}
     if(b?.matches('[data-pop="account"]')){stop(event);openAccountPopover();return;}
     if(b?.matches('[data-pop="calendar"]')){stop(event);const range=bridge.getFilters().range||[getLocalDateString(),getLocalDateString()];openRecordsCalendar(root,{start:range[0],end:range[1],onApply:selection=>{bridge.setFilters({range:[selection.start,selection.end]});void chips();}});return;}
@@ -373,8 +360,6 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     if(b?.hasAttribute('data-preview-receipt')){stop(event);const layer=document.createElement('div');layer.className='sd5-photo-overlay';layer.innerHTML=`<section class="sd5-photo-card" aria-label="Receipt preview"><img src="${receipt}" alt="Selected receipt"><div class="row"><button class="secondary" data-close-photo>Close</button><button class="primary" data-replace-photo>Replace receipt</button></div></section>`;$('.app')!.append(layer);enhance();return;}
     if(b?.hasAttribute('data-close-photo')||target.classList.contains('sd5-photo-overlay')){stop(event);$('.sd5-photo-overlay')?.remove();enhance();return;}
     if(b?.hasAttribute('data-replace-photo')){stop(event);$('.sd5-photo-overlay')?.remove();$<HTMLInputElement>('#sd5receipt')?.click();return;}
-    if(b?.hasAttribute('data-close-telegram')){stop(event);closeTelegramPopover();return;}
-    if(b?.hasAttribute('data-telegram-settings')){stop(event);closeTelegramPopover();navigateCompletedPreview('integrations','telegram');return;}
     if(b?.dataset.act==='closedialog'||target.classList.contains('overlay')){stop(event);requestFormClose();return;}
     if(b?.matches('[data-sd5-sheet-edit]')){stop(event);const overlay=b.closest('.sd5-sheet-overlay') as HTMLElement & {_recordRow?:HTMLElement};editing=overlay._recordRow?.dataset.engineId||null;const record=engine.store.getState().workspace?.transactions.find(t=>t.id===editing);if(!record)return;if(record.salaryMovement&&record.salaryMovement!=='external'){notify('Manage this linked or internal movement from its original action.',false);return;}overlay.remove();bridge.openDialog(record.type==='cash_added'?'Cash In':'Expense');enhanceForm();$<HTMLInputElement>('#sd5amount')!.value=String(record.amount);$<HTMLInputElement>('#sd5desc')!.value=record.notes;$<HTMLInputElement>('#sd5date')!.value=record.date;$('[data-form-date] span')!.textContent=prettyDate(record.date);$<HTMLButtonElement>(`[data-pay="${record.paymentMethod==='Card'?'Card':'Cash'}"]`)!.click();root.querySelectorAll<HTMLElement>('[data-category]').forEach(n=>n.classList.toggle('selected',n.dataset.category===record.category));receipt=record.receiptImage||'';receiptMeta=record.receiptMetadata;renderReceipt();amountState();enhanceModal();return;}
     if(options.persistentShell && b?.matches('[data-sd5-sheet-delete],[data-sd5-bulk-delete]')){
@@ -395,7 +380,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       }catch(e){formError((e as Error).message);}finally{submitting=false;b.removeAttribute('disabled');}return;}
     if(b?.dataset.dialog==='Sign out'){stop(event);openSharedSignOutConfirmation(root,()=>navigateToAuthentication());return;}
     if(b?.dataset.dialog){if(b.closest('.c1x-seg')){stop(event);const amount=$<HTMLInputElement>('#sd5amount')!.value,notes=$<HTMLInputElement>('#sd5desc')!.value,date=$<HTMLInputElement>('#sd5date')!.value;bridge.openDialog(b.dataset.dialog);enhanceForm();$<HTMLInputElement>('#sd5amount')!.value=amount;$<HTMLInputElement>('#sd5desc')!.value=notes;$<HTMLInputElement>('#sd5date')!.value=date;$('[data-form-date] span')!.textContent=prettyDate(date);amountState();return;}trigger=b;editing=null;resetReceipt();}
-    if(b?.dataset.pop==='telegram'){stop(event);openTelegramPopover(b);return;}
+    if(b?.dataset.pop==='sheets'){stop(event);navigateCompletedPreview('integrations');return;}
     if(b?.dataset.pop==='sync'){stop(event);notify('Local workspace · external sync disabled',false);return;}
     const row=target.closest<HTMLElement>('.transaction');if(row){trigger=row;setTimeout(()=>{const record=engine.store.getState().workspace?.transactions.find(t=>t.id===row.dataset.engineId),cells=root.querySelectorAll<HTMLElement>('.sd5-sheet-details b');if(record&&cells.length===4){cells[0].textContent=record.category;cells[1].textContent=record.paymentMethod;cells[2].textContent=prettyDate(record.date);cells[3].textContent=record.time||'—';const details=root.querySelector('.sd5-sheet-details');if(details&&salaryEnabled(engine)){const f=salaryLedger(salaryRows(engine)).funding.get(record.id);const line=document.createElement('div');line.className='sd-origin-detail';line.textContent='Source: '+sourceOf(record)+(f?.salary&&sourceOf(record)==='General'?' · Salary funds: LKR '+f.salary.toLocaleString('en-LK')+(f.general?' · Other General: LKR '+f.general.toLocaleString('en-LK'):''):'')+(f?.outside&&record.salaryMovement!=='external'?' · Out of Wallet: LKR '+f.outside.toLocaleString('en-LK'):'');root.querySelector('.sd-origin-detail')?.remove();details.after(line);}}enhance();},0);}
     if(b?.dataset.dialog){enhanceModal();return;}
@@ -407,18 +392,17 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     if (options.persistentShell && !root.closest('.ns-route.is-active')) return;
     if((event.key==='Enter'||event.key===' ')&&completedPageFor(event.target as Element)){stop(event);navigateCompletedPreview(completedPageFor(event.target as Element)!);return;}
     if(calendar&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)){const day=(document.activeElement as HTMLElement)?.dataset.day;if(day){stop(event);const d=new Date(day+'T12:00:00');d.setDate(d.getDate()+({ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7,Home:1-d.getDate(),End:new Date(d.getFullYear(),d.getMonth()+1,0).getDate()-d.getDate()}[event.key]||0));month=d;drawCalendar();calendar.querySelector<HTMLElement>(`[data-day="${getLocalDateString(d)}"]`)?.focus();}return;}
-    if(event.key==='Escape'&&telegramPopover){stop(event);closeTelegramPopover();return;}
     if(event.key==='Escape'&&activeModal()){stop(event);if($('.sd5-photo-overlay')){$('.sd5-photo-overlay')!.remove();enhance();}else if(calendar)void closeCalendar();else if($('.sd5-delete-confirm')){$('.sd5-delete-confirm')!.remove();enhance();}else if($('.c1x-sheet')||$('.overlay'))requestFormClose();else $('.sd5-sheet-close')?.click();return;}
     const modal=activeModal();if(event.key!=='Tab'||!modal)return;const controls=[...modal.querySelectorAll<HTMLElement>(focusable)].filter(n=>n.getClientRects().length);if(!controls.length)return;if(event.shiftKey&&document.activeElement===controls[0]){event.preventDefault();controls.at(-1)!.focus();}else if(!event.shiftKey&&document.activeElement===controls.at(-1)){event.preventDefault();controls[0].focus();}
   }) as EventListener,true);
   const setTheme=(p:'light'|'dark'|'system')=>{applyThemePreference(p);engine.settings.setAppearance(p);$('.app')?.classList.toggle('dark',resolveTheme(p)==='dark');};
-  listen('click',((event:MouseEvent)=>{const b=(event.target as HTMLElement).closest<HTMLElement>('[data-theme],[data-act="theme"]');if(!b)return;const preference=b.dataset.theme==='light'?'light':b.dataset.theme==='dark'?'dark':resolveTheme(readThemePreference())==='dark'?'light':'dark';setTheme(preference);}) as EventListener);
+  listen('click',((event:MouseEvent)=>{const b=(event.target as HTMLElement).closest<HTMLElement>('button[data-theme],button[data-act="theme"]');if(!b||!root.contains(b))return;const preference=b.dataset.theme==='light'?'light':b.dataset.theme==='dark'?'dark':resolveTheme(readThemePreference())==='dark'?'light':'dark';setTheme(preference);}) as EventListener);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(readThemePreference()==='system')setTheme('system');},{signal:abort.signal});
   let resize:ReturnType<typeof setTimeout>;window.addEventListener('resize',()=>{clearTimeout(resize);resize=setTimeout(()=>{setViewport();sync();setTheme(readThemePreference());},100);},{signal:abort.signal});
   let decorateFrame=0;
   const observer=new MutationObserver(()=>{if(options.persistentShell&&!root.closest('.ns-route.is-active'))return;if(activeModal()!==lastModal)enhanceModal();if(!decorateFrame)decorateFrame=requestAnimationFrame(()=>{decorateFrame=0;decorateCompletedNavigation(root);const h=$('.records-enhanced');if(h)sourceFilter(h,engine,salaryFilter,v=>{if(salaryFilter!==v){salaryFilter=v;sync();}});});});observer.observe(root,{childList:true,subtree:true});
-  let lastTelegram=engine.store.getState().integrations.telegram;
-  const unsubscribe=engine.store.subscribe(state=>{if(state.identity.storageScope!==observedScope){observedScope=state.identity.storageScope;resetReceipt();editing=null;bridge.closeDialog();numbers.dispose();sync();}if(lastTelegram!==state.integrations.telegram){lastTelegram=state.integrations.telegram;projectTelegramStatus();}});
+  let lastSheets=engine.store.getState().integrations.googleSheets;
+  const unsubscribe=engine.store.subscribe(state=>{if(state.identity.storageScope!==observedScope){observedScope=state.identity.storageScope;resetReceipt();editing=null;bridge.closeDialog();numbers.dispose();sync();}if(lastSheets!==state.integrations.googleSheets){lastSheets=state.integrations.googleSheets;projectSheetsStatus();}});
   const openApprovedTransactionAction = (action: 'cash-in'|'expense'|'bank-sms') => {
     trigger = null; editing = null; resetReceipt();
     bridge.openDialog(action === 'cash-in' ? 'Cash In' : action === 'expense' ? 'Expense' : 'Bank SMS Reader');

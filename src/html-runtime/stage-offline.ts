@@ -167,9 +167,12 @@ export function watchStageRemote(user:Owner,baseHash:string,notice:(state:Remote
       const first=await c.auth.getUser();if(first.error||first.data.user?.id!==user.id)throw Error('Account changed or unverified');
       const {data,error}=await c.from('user_workspaces').select('workspace').eq('user_id',user.id).maybeSingle();if(error)throw error;
       const last=await c.auth.getUser();if(last.error||last.data.user?.id!==user.id)throw Error('Account changed or unverified');
-      const remote=(data?.workspace??null) as CloudWorkspace|null;const workspace=projectStageWorkspace(user,remote);
+      const remote=(data?.workspace??null) as CloudWorkspace|null;
       const hash=await snapshotHash(remote);
-      report(navigator.onLine?(hash===baseHash?'current':'changed'):'offline',navigator.onLine?{remote,workspace,hash}:undefined);
+      if(disposed)return;
+      if(!navigator.onLine){report('offline');return;}
+      if(hash===baseHash){report('current');return;}
+      report('changed',{remote,workspace:projectStageWorkspace(user,remote),hash});
     }catch{report(navigator.onLine?'unavailable':'offline');}finally{checked=true;lastChecked=Date.now();running=false;if(again&&!disposed){again=false;void check();}}
   };
   const channel=c.channel('stage-v204:'+user.id+':'+(++watchSequence))
@@ -179,7 +182,7 @@ export function watchStageRemote(user:Owner,baseHash:string,notice:(state:Remote
       // If the event stream drops, verify through the authenticated workspace read.
       if(!running&&(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'))void check();
     });
-  const offline=()=>report('offline');const visible=()=>{if(document.visibilityState==='visible')void check();};
+  const offline=()=>report('offline');const visible=()=>{if(document.visibilityState==='visible'&&!running&&Date.now()-lastChecked>500)void check();};
   window.addEventListener('online',check);window.addEventListener('offline',offline);window.addEventListener('focus',visible);document.addEventListener('visibilitychange',visible);
   // Reconcile missed events (including DELETE filter limitations) while visible.
   timer=setInterval(()=>{if(Date.now()-lastChecked>=(subscribed?15000:3000))visible();},3000);void check();

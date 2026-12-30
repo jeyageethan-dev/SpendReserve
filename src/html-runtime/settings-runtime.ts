@@ -12,7 +12,7 @@ import { formatRecordDate, validDateFormat, type VerifiedSignInMethod, type Date
 import type { CategoryDef } from '../lib/storage';
 import { smartWalletOverview, type SmartWallet } from '../lib/smartWallets';
 import { getSupabase } from '../lib/supabase';
-import { deviceInfo, getNativePushStatus, subscribeToNativePush, unsubscribeNativePush, type NativePushStatus } from '../lib/webPush';
+import { listNotificationLogs, deviceInfo, getNativePushStatus, subscribeToNativePush, unsubscribeNativePush, type NativePushStatus } from '../lib/webPush';
 
 type SourceCategory = { id: string | number; name: string; type?: string; used?: number; icon?: string };
 type SourceSnapshot = { method?: VerifiedSignInMethod; dateFormat?: DateFormat; profileDraft?: {avatar:string|null;busy:boolean}; profile: { name: string; email: string; avatar: string | null }; appearance: 'System' | 'Light' | 'Dark'; currency: string; categories: SourceCategory[]; wallets?: SmartWallet[]; page: string; dialog?: string; filter?: string; selected?: string | number };
@@ -95,7 +95,17 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       master.disabled=!here&&status.permission==='denied';
       test.disabled=!here;
       setText(info,status.permission==='denied'?'Allow notifications in your browser settings.':here?'':'Enable push for this browser to receive alerts.');
-      setText(devices,list.map(d=>[d.browser,d.platform,d.id===deviceId?'This device':''].filter(Boolean).join(' · ')).join(', ')||'No registered devices');
+      if(devices){
+        devices.replaceChildren();
+        if(!list.length)setText(devices,'No registered devices');
+        for(const d of list.slice().sort((a,b)=>Number(b.id===deviceId)-Number(a.id===deviceId))){
+          const item=document.createElement('div'),title=document.createElement('strong'),badge=document.createElement('span');
+          item.className='sr-device';
+          title.textContent=[d.browser,({MacIntel:'Mac',Win32:'Windows'} as Record<string,string>)[d.platform]||d.platform].filter(Boolean).join(' · ')||'Browser';
+          badge.textContent=d.id===deviceId?'This device':'Registered';
+          item.append(title,badge);devices.append(item);
+        }
+      }
       fields.forEach((key,i)=>{
         const el=root.querySelector('[data-choice="'+i+'"]')!.closest('button')!;
         choices[i]=here?!!here[key]:i!==2;
@@ -234,6 +244,22 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     }
     const plan=root.querySelector<HTMLElement>('#sr-plan');
     if(plan&&!plan.dataset.ready){plan.dataset.ready='yes';plan.dispatchEvent(new Event('sr-plan-ready',{bubbles:true}));}
+    const inbox=root.querySelector<HTMLElement>('#sr-inbox');
+    const userId=engine.store.getState().identity.userId;
+    if(inbox&&!inbox.dataset.ready&&userId){
+      inbox.dataset.ready='yes';
+      void listNotificationLogs(userId).then(rows=>{
+        if(!inbox.isConnected||abort.signal.aborted||userId!==engine.store.getState().identity.userId)return;
+        inbox.replaceChildren();
+        if(!rows.length)inbox.textContent='No notifications yet';
+        for(const row of rows){
+          const item=document.createElement('article'),title=document.createElement('strong'),body=document.createElement('div'),date=document.createElement('small');
+          title.textContent=row.title||'SpendReserve';body.textContent=row.body;
+          date.textContent=new Date(row.created_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+          item.append(title,body,date);inbox.append(item);
+        }
+      }).catch(()=>{inbox.textContent='Unable to load notifications. Reopen to retry.'});
+    }
     void syncNativePushCard();
     root.querySelectorAll<HTMLElement>('[data-service]').forEach(node=>{
       const value=root.dataset[node.dataset.service!];
@@ -252,7 +278,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       profile: state.workspace?.profile || { name: 'My Wallet', email: '', avatar: null },
       appearance: sourceAppearance(preference),
       currency: state.settings.currency || 'LKR',
-      wallets: smartWalletOverview(state.workspace?.transactions || []),
+      wallets: smartWalletOverview(state.workspace?.transactions || []).filter(w=>w.metric==='balance'),
       categories: toSourceCategories(state.workspace?.categories || []).map(category=>({...category,used:state.workspace?.transactions.filter(tx=>tx.category.trim().toLowerCase()===category.name.trim().toLowerCase()).length||0})),
     });
     bridge.setTheme(resolveTheme(preference) === 'dark' ? 'Dark' : 'Light');
@@ -260,12 +286,12 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
   };
   project(); syncChrome(); installSharedNativePrecision(root);
 
-  const persistSourceSettings = () => {
+  const persistSourceSettings = (appearanceChanged=false) => {
     if (writing) return;
     const source = bridge.snapshot();
     const preference = preferenceFor(source.appearance);
     const state = engine.store.getState();
-    if (readThemePreference() !== preference) {
+    if (appearanceChanged && readThemePreference() !== preference) {
       applyThemePreference(preference);
       engine.settings.setAppearance(preference);
       bridge.setTheme(resolveTheme(preference) === 'dark' ? 'Dark' : 'Light');
@@ -360,9 +386,10 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     }
     const page = completedPageFor(target);
     if (page) { event.preventDefault(); event.stopImmediatePropagation(); navigateCompletedPreview(page); return; }
-    window.setTimeout(persistSourceSettings, 0);
+    const appearanceChanged=!!target.closest('[data-a^="appearance:"]');
+    if(appearanceChanged||!options.stageMode)window.setTimeout(()=>persistSourceSettings(appearanceChanged),0);
   }, { capture: true, signal: abort.signal });
-  root.addEventListener('change', () => window.setTimeout(persistSourceSettings, 0), { signal: abort.signal });
+  root.addEventListener('change', () => !options.stageMode&&window.setTimeout(()=>persistSourceSettings(), 0), { signal: abort.signal });
   document.addEventListener('click', event => { if (!root.contains(event.target as Node) && !(event.target as Element).closest('#native-shell')) closeSharedHeaderPopovers(root); }, { capture: true, signal: abort.signal });
 
   installContextualAddMenu({ root, trigger: () => root.querySelector<HTMLElement>('[data-pop="add"],[data-sd-settings-add]'), items: transactionAddItems, onAction: action => { const next = action as 'cash-in' | 'expense' | 'bank-sms'; if (options.onContextualAdd) options.onContextualAdd(next); else openContextualTransactionAdd(next); } });

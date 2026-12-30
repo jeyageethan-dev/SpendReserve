@@ -403,22 +403,6 @@ async function start() {
     if(afterError||after.user?.id!==ownerId||stageInvalidated)throw Error('Workspace session changed');
     return result;
   };
-  // Verify the account-owned Telegram link even in read-only tabs and after
-  // returning from Telegram authorization. A failed read is not a disconnect.
-  let telegramReadBusy=false,telegramReadAgain=false;
-  const refreshTelegramLink=async()=>{
-    if(!stage||!stageOwner||stageInvalidated)return;
-    if(telegramReadBusy){telegramReadAgain=true;return;}
-    telegramReadBusy=true;const owner=stageOwner.id;
-    try{
-      const status=await readTelegramStageStatus(owner);
-      if(stageInvalidated||stageOwner?.id!==owner||engine.store.getState().identity.userId!==owner)return;
-      const telegram=status==='disconnected'?'disconnected':'connected';
-      if(engine.store.getState().integrations.telegram!==telegram)engine.store.update(s=>({...s,integrations:{...s.integrations,telegram}}));
-    }catch{/* Preserve last verified state. */}finally{telegramReadBusy=false;if(telegramReadAgain&&!stageInvalidated){telegramReadAgain=false;void refreshTelegramLink();}}
-  };
-  const onTelegramVisibility=()=>{if(document.visibilityState==='visible')void refreshTelegramLink();};
-  if(stage){window.addEventListener('focus',onTelegramVisibility);window.addEventListener('online',onTelegramVisibility);document.addEventListener('visibilitychange',onTelegramVisibility);void refreshTelegramLink();}
   let googleAccountRevision:string|null=null;
   let googleAccountEmail:string|undefined;
   const projectVerifiedIntegrations = (state: any, verifiedHash=stageBaseHash) => {
@@ -440,8 +424,9 @@ async function start() {
         if(node&&node.textContent!==label)node.textContent=label;
       }
     }
-    const telegram=state.telegram?.linked===true?'connected':'disconnected';
-    if(engine.store.getState().integrations.telegram!==telegram)engine.store.update(s=>({...s,integrations:{...s.integrations,telegram}}));
+    const googleSheets=state.sheets?.configured===true?'connected':'disconnected';
+    if(engine.store.getState().integrations.googleSheets!==googleSheets)
+      engine.store.update(s=>({...s,integrations:{...s.integrations,googleSheets}}));
     const revision=state.google==='connected'&&typeof state.googleRevision==='string'?state.googleRevision:null;
     if(revision!==googleAccountRevision){
       googleAccountRevision=revision;
@@ -626,7 +611,7 @@ async function start() {
         wait:delay=>new Promise(resolve=>window.setTimeout(resolve,delay)),
       });
       if(status==='synced'||status==='already_synced'){
-        deliveryNotice.textContent='Sheets: '+status+' · Telegram: '+telegram;
+        deliveryNotice.textContent='Sheets: '+status;
         await refreshIntegrationStatus?.().catch(()=>undefined);
       }
     };
@@ -634,20 +619,15 @@ async function start() {
       if(!canUseSheets)return;
       deliveryChain=deliveryChain.then(async()=>{
         if(!canDeliverRevision(revision))return;
-        let result=await sheetsInvoke('after_save',{expectedHash:revision}).catch(()=>null);
-        for(const delay of [500,1000,2000]){
-          if(!canDeliverRevision(revision)||result?.telegram!=='retry_required')break;
-          await new Promise(resolve=>window.setTimeout(resolve,delay));
-          if(!canDeliverRevision(revision))return;
-          result=await sheetsInvoke('after_save',{expectedHash:revision}).catch(()=>null);
-        }
+        // This endpoint runs the same revision-checked automatic Sheets sync without Telegram.
+        const result=await sheetsInvoke('sheets_retry',{expectedHash:revision}).catch(()=>null);
         if(!canDeliverRevision(revision))return;
         if(!result){
           deliveryNotice.textContent='Cloud saved · integration delivery not confirmed. Check status separately.';
           void retrySheets(revision,'unconfirmed');
           return;
         }
-        deliveryNotice.textContent='Sheets: '+result.sheets+' · Telegram: '+result.telegram;
+        deliveryNotice.textContent='Sheets: '+result.sheets;
         if(['retry_required','review','unavailable'].includes(result.sheets)||result.telegram==='review')
           deliveryNotice.textContent='Cloud saved. Integration delivery needs attention.';
         if(result.sheets==='retry_required')void retrySheets(revision,result.telegram);
@@ -1094,16 +1074,6 @@ async function start() {
         await savePhase2Preference({time:draft.time,zone:draft.zone});
         return 'Reminder schedule updated.';
       });
-      let reminderInFlight=false;
-      const tickReminder=()=>{
-        if(stageInvalidated||reminderInFlight||!navigator.onLine||document.visibilityState!=='visible')return;
-        reminderInFlight=true;
-        void deliveryInvoke('telegram_reminder_tick').catch(()=>undefined).finally(()=>{reminderInFlight=false;});
-      };
-      if(canUseFullDelivery){
-        const timer=window.setInterval(tickReminder,60_000);
-        window.addEventListener('pagehide',()=>window.clearInterval(timer),{once:true});
-      }
       const setSheetAttachment=async(attached:boolean)=>{
         const result=await sheetsInvoke('sheets_attachment',{attached});
         if(result.attached!==attached)throw Error('Spreadsheet link not confirmed');
@@ -1193,7 +1163,21 @@ async function start() {
           day.replaceChildren(...items.map(x=>new Option(x==='last'?'Last day':x,x)));
           day.value=weekly?backupPlan.day:backupPlan.monthday;
         };
-        freq.onchange=days;days();
+        const save=panel.querySelector<HTMLButtonElement>('[data-a="plan-save"]')!;
+        const next=panel.querySelector<HTMLElement>('#sr-next')!;
+        const refresh=()=>{
+          const dirty=freq.value!==backupPlan.mode||time.value!==backupPlan.time||
+            (freq.value==='Weekly'&&day.value!==backupPlan.day)||
+            (freq.value==='Monthly'&&day.value!==backupPlan.monthday)||
+            wifi.checked!==(backupPlan.network==='wifi');
+          save.hidden=!dirty;
+          save.disabled=!time.validity.valid||!time.value;
+          const label=!enabled?'':dirty?'Unsaved changes':'Next backup · '+new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue);
+          if(next.textContent!==label)next.textContent=label;
+        };
+        freq.onchange=()=>{days();refresh()};
+        panel.oninput=panel.onchange=refresh;
+        days();refresh();
       };
       roots.settings.addEventListener('sr-plan-ready',syncPlan);
       const showBackupSchedule=()=>{syncPlan();const host=roots.settings.querySelector<HTMLElement>("#sc1");if(host)host.dataset.cadence=backupPassword===null?"Off":backupPlan.mode;return integrations.setSessionBackup({...backupPlan,mode:backupPassword===null?'Manual':backupPlan.mode,enabled:backupPassword!==null,next:backupPassword===null?'Not scheduled':new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue)});};
@@ -1495,7 +1479,11 @@ async function start() {
             const time=root.querySelector<HTMLInputElement>('#sr-time')!.value;
             const wifi=root.querySelector<HTMLInputElement>('#sr-wifi')!.checked;
             const plan:SessionSchedule={...backupPlan,mode,time,network:wifi?'wifi':'any',day:mode==='Weekly'?day:backupPlan.day,monthday:mode==='Monthly'?day:backupPlan.monthday};
-            try{backupDue=nextScheduledBackupAt(Date.now(),plan);backupPlan=plan;showBackupSchedule();feedback('Schedule saved for this session.','success');}
+            try{backupDue=nextScheduledBackupAt(Date.now(),plan);backupPlan=plan;showBackupSchedule();
+              const summary=root.querySelector<HTMLElement>('#sr-next');
+              if(summary&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+                summary.animate([{opacity:.4,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:220});
+              feedback('Schedule saved for this session.','success');}
             catch{feedback('Choose a valid time and day.','warning')}
             return;
           }
@@ -1579,6 +1567,10 @@ async function start() {
     button.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
     return button;
   };
+  const bell=document.createElement('button');
+  bell.type='button';bell.className='plain sr-bell';bell.setAttribute('aria-label','Notification history');
+  bell.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20q2 2 4 0"/></svg>';
+  headerEl.querySelector(':scope > .row:last-child')?.prepend(bell);
   const compactBack = createContextBack();
   const desktopBack = createContextBack();
   headerBrand.prepend(compactBack);
@@ -1625,9 +1617,9 @@ async function start() {
     const sourceBack = roots[active].querySelector<HTMLButtonElement>('.main > header .back');
     const showBack = Boolean(title);
     headerEl.classList.toggle('is-subpage', showBack);
-    compactBack.hidden = desktopBack.hidden = !showBack;
+    for(const back of [compactBack,desktopBack])if(back.hidden!==!showBack)back.hidden=!showBack;
     compactBack.disabled = desktopBack.disabled = Boolean(sourceBack?.disabled);
-    contextTitle.hidden = !showBack;
+    if(contextTitle.hidden!==!showBack)contextTitle.hidden = !showBack;
     if (contextTitle.textContent !== (title || '')) contextTitle.textContent = title || '';
   };
   syncShellSubpage = renderSubpageHeader;
@@ -1673,10 +1665,7 @@ async function start() {
   };
 
   const subpageObserver = new MutationObserver(() => {
-    queueMicrotask(() => {
-      syncSubpageObservation('settings');
-      syncSubpageObservation('integrations');
-    });
+    if(active==='settings'||active==='integrations')syncSubpageObservation(active);
   });
   const reportObserver=new MutationObserver(()=>{if(active==='analytics')renderSubpageHeader();});
   reportObserver.observe(roots.analytics,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
@@ -1801,8 +1790,20 @@ async function start() {
     const target = event.target as HTMLElement;
     // Menu buttons own their own click events; do not dismiss them at shell capture.
     if(stage && target.closest('.sd-native-header-pop,.sd-auth-stage-bar'))return;
+    if(bell.contains(target)){
+      event.preventDefault();event.stopPropagation();
+      if(active==='settings'&&window.__spendDeskSettingsC1?.snapshot().page==='inbox')return;
+      setActive('settings',true);
+      restoreNativeLocation('settings','inbox');
+      const url=new URL(location.href);url.searchParams.set('route','settings');url.searchParams.set('sub','inbox');
+      history.replaceState({...history.state,route:'settings',sub:'inbox',fromBell:true},'',url);
+      return;
+    }
     const subBack = target.closest<HTMLElement>('.ns-subpage-back');
     if (subBack) {
+      if(active==='settings'&&history.state?.fromBell&&window.__spendDeskSettingsC1?.snapshot().page==='inbox'){
+        event.preventDefault();event.stopPropagation();history.back();return;
+      }
       if(active==='analytics'&&isSalaryReportOpen()){event.preventDefault();event.stopPropagation();closeSalaryReport();renderSubpageHeader();return;}
       triggerHaptic(6);
       event.preventDefault();
@@ -1924,7 +1925,8 @@ async function start() {
       lastSubpageTitle.settings=window.__spendDeskSettingsC1?.snapshot().page??'settings';
     }else{
       const aliases:Record<string,string>={'Google Sheets':'sheets','Google Drive Backup':'drive','Spreadsheet settings':'sheetSettings','Select spreadsheet':'selectSheet','Sync history':'syncHistory','Backup history & restore':'history','Telegram alerts':'telegram','Integrations':integrationsFromSettings?'overview':'sheets'};
-      const key=sub?(aliases[sub]??sub):(integrationsFromSettings?'overview':'sheets');
+      const destination=sub?(aliases[sub]??sub):(integrationsFromSettings?'overview':'sheets');
+      const key=['telegram','reminders','language'].includes(destination)?'sheets':destination;
       window.__spendDeskIntegrationsC1?.restorePage(key);
       lastSubpageTitle.integrations=window.__spendDeskIntegrationsC1?.snapshot().page??'overview';
     }
@@ -2019,7 +2021,7 @@ async function start() {
     lending.dispose();
     integrations.dispose();
     settings.dispose();
-    window.removeEventListener('focus',onTelegramVisibility);window.removeEventListener('online',onTelegramVisibility);document.removeEventListener('visibilitychange',onTelegramVisibility);
+
     autoSync?.dispose();stopRemote?.();releaseLock?.();disposeStage?.();void engine.dispose();
   }, { once: true });
 }

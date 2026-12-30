@@ -1421,3 +1421,23 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 #sc1 #sr-wifi:checked:before{transform:translateX(18px)}
 #sc1 #sr-amount{font-size:20px;font-variant-numeric:tabular-nums}
 #ns-route-host #ns-integrations #sdc1 .main>main{animation:none!important;transition:none!important}
+
+#sc1 #sr-plan .sr-green[hidden]{display:none!important}
+#sc1 #sr-next{padding:12px 4px;color:var(--accent);font-size:13px}
+#ns-settings #sc1 #sr-plan #sr-time{appearance:auto!important;-webkit-appearance:auto!important;min-width:8em;font-size:16px}
+#sc1 .sr-device{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;font-size:13px;color:var(--ink)}
+#sc1 .sr-device+.sr-device,#sc1 #sr-inbox article+article{border-top:1px solid var(--line)}
+#sc1 .sr-device span,#sc1 #sr-inbox small{font-size:12px;color:var(--muted)}
+#sc1 #sr-inbox{padding:12px 0;overflow-wrap:anywhere}
+#sc1 #sr-inbox article{display:grid;gap:6px;padding:14px 4px}
+#final6 .sd-person-group summary[aria-checked=true] .sd-contact-avatar,#final6 .sd-person-group summary[aria-checked=mixed] .sd-contact-avatar{background:#326b56!important;font-size:0!important;color:white!important}
+#final6 .sd-person-group summary[aria-checked=true] .sd-contact-avatar:after{content:'✓';font-size:17px}
+#final6 .sd-person-group summary[aria-checked=mixed] .sd-contact-avatar:after{content:'−';font-size:17px}
+#native-shell .ns-header .sr-bell{color:inherit;display:inline-grid;place-items:center;padding:0;min-height:34px;width:36px;background:none;border:0;cursor:pointer}
+#native-shell .ns-header .is-subpage .sr-bell{display:none}
+@media(max-width:620px){
+ #native-shell .ns-header .sr-name{width:96px!important;height:15px!important}
+ #native-shell .ns-header .sr-bell{width:34px;min-height:42px}
+ #sd5 .records-enhanced .filters button{padding-inline:1px!important;font-size:11px!important}
+}
+#sdc1 [data-a="go:telegram"],#sdc1 [data-act="go:telegram"]{display:none!important}

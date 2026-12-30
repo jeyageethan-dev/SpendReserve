@@ -4,7 +4,7 @@ import { isInternalMovement } from '../lib/salaryLedger';
 import { salaryPeriodSummary } from '../lib/salaryReport';
 import './analytics-refinements.css';
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
-import { getLocalDateString } from '../lib/calculations';
+import { isCarryForwardTransaction, getLocalDateString } from '../lib/calculations';
 import type { Transaction } from '../types/finance';
 import { SpendDeskApplicationEngine } from './application-engine';
 import { completedPageFor, decorateCompletedNavigation, navigateCompletedPreview, navigateToAuthentication, openContextualTransactionAdd } from './cumulative-preview';
@@ -26,7 +26,7 @@ type A8Bridge = {
   setDevice(device: 'mobile' | 'tablet' | 'desktop'): void;
   setTheme(theme: 'light' | 'dark'): void;
 };
-type P13Bridge = { root: HTMLElement; setData(data: P13Data): void; setPeriod(period: Period): void; setDevice(device: 'mobile' | 'tablet' | 'desktop'): void; setTheme(theme: 'light' | 'dark'): void; };
+type P13Bridge = { project(values:P13Data,p:Period,size:string,t:string):void; root: HTMLElement; setData(data: P13Data): void; setPeriod(period: Period): void; setDevice(device: 'mobile' | 'tablet' | 'desktop'): void; setTheme(theme: 'light' | 'dark'): void; };
 
 const runtime = window as Window & { __spendDeskAnalyticsA8?: A8Bridge; __spendDeskA8P13?: P13Bridge };
 const categories = ['Food & groceries', 'Travel', 'Shopping', 'Utilities', 'Other'];
@@ -35,7 +35,7 @@ const iso = (date: Date) => getLocalDateString(date);
 const asDate = (value: string) => new Date(`${value}T12:00:00`);
 const addDays = (value: string, days: number) => { const date = asDate(value); date.setDate(date.getDate() + days); return iso(date); };
 const isExpense = (transaction: Transaction) => !isInternalMovement(transaction) && (transaction.type === 'cash_expense' || transaction.type === 'card_expense');
-const isIncome = (transaction: Transaction) => transaction.type === 'cash_added' && !transaction.isCarryForward && !isInternalMovement(transaction);
+const isIncome = (transaction: Transaction) => transaction.type === 'cash_added' && !isCarryForwardTransaction(transaction) && !isInternalMovement(transaction);
 const categoryIndex = (transaction: Transaction) => {
   const text = `${transaction.category} ${transaction.notes}`.toLowerCase();
   if (/food|grocer|market|coffee|dining|meal/.test(text)) return 0;
@@ -269,7 +269,7 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
       button.dataset.a8MotionHook = 'true';
       // Bind directly to the approved control. Its original handler remains
       // authoritative; this only queues a small visual settle after it runs.
-      button.addEventListener('click', () => window.setTimeout(playContentMotion, 0), { signal: abort.signal });
+      button.onclick=()=>{window.setTimeout(playContentMotion,0)};
     });
   };
   const renderPaymentDetail = (paymentIndex: number, full = false) => {
@@ -288,10 +288,7 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
   };
   const syncP13 = (period = activePeriod()) => {
     if (!latestProjection) return;
-    runtime.__spendDeskA8P13?.setData(latestProjection.payments);
-    runtime.__spendDeskA8P13?.setPeriod(period);
-    runtime.__spendDeskA8P13?.setDevice(device());
-    runtime.__spendDeskA8P13?.setTheme(resolveTheme(readThemePreference()));
+    runtime.__spendDeskA8P13?.project(latestProjection.payments,period,device(),resolveTheme(readThemePreference()));
     observedP13 = root.querySelector<HTMLElement>('#p13');
   };
   const sync = () => {
@@ -328,8 +325,8 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
     // The immutable A8 renderer recreates its insights surface after period
     // and theme changes. Reapply the engine-derived rows only when that
     // source surface has replaced them; this avoids a mutation loop.
-    if (!root.querySelector('.a8-insights-questions')) applyInsightCopy(activePeriod());
-    decorateChrome(); attachMotionHooks();
+    if (root.querySelector('.a8-insights-surface')&&!root.querySelector('.a8-insights-questions')) applyInsightCopy(activePeriod());
+    attachMotionHooks();
   });
   p13Observer.observe(root, { childList: true, subtree: true });
 
@@ -354,6 +351,10 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
     if (target.closest('[data-pop="account"]')) { event.preventDefault(); openAccountPopover(); return; }
     const button = target.closest<HTMLElement>('[data-theme],[data-period],[data-device]');
     if (!button) return;
+    if(button.dataset.period&&['Day','Week','Month','Year'].includes(button.dataset.period)){
+      selectedPeriod=button.dataset.period as Period;selectedBucket=-1;
+    }
+    if(button.dataset.period&&options.persistentShell)return;
     window.setTimeout(() => {
       if (button.dataset.theme) commitTheme(button.dataset.theme as 'light' | 'dark');
       sync();
