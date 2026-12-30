@@ -22,8 +22,8 @@
  * activate, so an old shell can never outlive its own code.
  */
 
-const SHELL_CACHE = 'spenddesk-shell-v2';
-const ASSET_CACHE = 'spenddesk-assets-v1';
+const SHELL_CACHE = 'spendreserve-shell-v3';
+const ASSET_CACHE = 'spendreserve-assets-v3';
 const KEEP_CACHES = [SHELL_CACHE, ASSET_CACHE];
 const SHELL_URLS = ['./', './index.html'];
 
@@ -42,7 +42,7 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => /^spenddesk-(shell|assets)-/.test(key) && !KEEP_CACHES.includes(key)).map((key) => caches.delete(key)))
+        Promise.all(keys.filter((key) => /^spend(?:desk|reserve)-(shell|assets)-/.test(key) && !KEEP_CACHES.includes(key)).map((key) => caches.delete(key)))
       )
       .then(() => self.clients.claim())
   );
@@ -61,13 +61,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   // Cross-origin (Supabase, Google, Telegram, remote avatars) is never ours to
   // cache or answer for.
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
 
   if (request.mode === 'navigate') {
     // Root and nested app pages have different relative asset paths.
     const key = url.origin + url.pathname;
     event.respondWith(
-      fetch(request)
+      fetch(request, {cache: 'no-cache'})
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
@@ -76,7 +76,7 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() =>
-          caches.match(key).then((cached) => cached || new Response('SpendDesk is offline. Reconnect to open this page.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }))
+          caches.match(key, { cacheName: SHELL_CACHE }).then((cached) => cached || new Response('SpendReserve is offline. Reconnect to open this page.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }))
         )
     );
     return;
@@ -84,7 +84,7 @@ self.addEventListener('fetch', (event) => {
 
   if (isImmutableAsset(request, url)) {
     event.respondWith(
-      caches.match(request).then((cached) => {
+      caches.match(request, { cacheName: ASSET_CACHE }).then((cached) => {
         if (cached) return cached;
         return fetch(request).then((response) => {
           if (response && response.ok) {

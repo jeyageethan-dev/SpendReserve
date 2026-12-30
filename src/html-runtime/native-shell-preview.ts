@@ -980,7 +980,7 @@ async function start() {
       },true);
       addTool('Connect Telegram',async()=>{const {data,error}=await telegramInvoke({action:'create_link'});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
       addTool('Disconnect Telegram',async()=>{
-        if(!await confirmStageAction({title:'Disconnect Telegram?',message:'SpendDesk will stop sending Telegram alerts to this chat.',confirmLabel:'Disconnect',destructive:true}))return;
+        if(!await confirmStageAction({title:'Disconnect Telegram?',message:'SpendReserve will stop sending Telegram alerts to this chat.',confirmLabel:'Disconnect',destructive:true}))return;
         if(stageInvalidated)return;
         const {data,error}=await telegramInvoke({action:'disconnect'});
         if(error||data?.disconnected!==true||stageInvalidated)throw Error('Telegram disconnect not confirmed');
@@ -1071,7 +1071,7 @@ async function start() {
       if(productionDelivery)addTool('Delete spreadsheet',async()=>{
         requireClean();const state=await refreshDelivery();if(!state.sheets.url)throw Error('No spreadsheet selected');
         const expectedResource=new URL(state.sheets.url).pathname.split('/')[3];
-        if(!await confirmStageAction({title:'Move to trash?',message:'This spreadsheet will move to Google Drive Trash. Your SpendDesk records stay safe.',confirmLabel:'Move to trash',destructive:true}))return;
+        if(!await confirmStageAction({title:'Move to trash?',message:'This spreadsheet will move to Google Drive Trash. Your SpendReserve records stay safe.',confirmLabel:'Move to trash',destructive:true}))return;
         requireClean();const result=await sheetsInvoke('sheets_trash',{expectedResource,confirm:true});
         if(result.trashed!==true)throw Error('Trash not confirmed');await refreshDelivery();window.__spendDeskIntegrationsC1?.showSheets();return 'Spreadsheet moved to trash.';
       });
@@ -1776,7 +1776,7 @@ async function start() {
     disposeDataStates(); legacyNotices.disconnect(); disposeValueMotion(); disposeTouch(); window.removeEventListener('online',updateConnectivity);window.removeEventListener('offline',updateConnectivity); disposeProgress(); disposeRecordPolish(); disposeExitMotion.forEach(dispose=>dispose()); clearSignatureToast();
     syncShellModalChrome = null;
     closeStageSyncPopover?.();closeStageSyncPopover=null;
-    subpageObserver.disconnect();
+    subpageObserver.disconnect();reportObserver.disconnect();
     dashboard.dispose();
     records.dispose();
     analytics.dispose();
@@ -1792,7 +1792,7 @@ void start().catch(error => {
   console.error(error);
   document.documentElement.dataset.nativeShellError = 'true';
   const status=document.getElementById('sd112-startup');
-  if(status){status.setAttribute('role','alert');const detail=error?` [${error instanceof Error?error.message:String(error)}]`:'';status.querySelector('span')!.textContent=isAuthStage()?`Unable to load your cloud workspace safely. Close other draft tabs, check internet/storage, then reload.${detail}`:`Unable to load SpendDesk. Please reload.${detail}`;status.querySelector('button')!.hidden=false;
+  if(status){status.setAttribute('role','alert');const detail=error?` [${error instanceof Error?error.message:String(error)}]`:'';status.querySelector('span')!.textContent=isAuthStage()?`Unable to load your cloud workspace safely. Check your connection and try again.${detail}`:`Unable to load SpendReserve. Please reload.${detail}`;status.querySelector('button')!.hidden=false;
 
   }
 });

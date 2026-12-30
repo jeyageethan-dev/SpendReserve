@@ -67,7 +67,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
   const abort = new AbortController();
   let nativePushStatus: NativePushStatus | null = null;
 
-  const syncNativePushCard = async () => {
+  const syncNativePushCard = async (refresh = false) => {
     if (bridge.snapshot().page !== 'settings') return;
     const main = root.querySelector<HTMLElement>('.app > .main > main');
     if (!main) return;
@@ -84,7 +84,11 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       </button>`;
       main.append(card);
     }
-    nativePushStatus = await getNativePushStatus().catch(() => null);
+    if (!refresh && card.dataset.statusRequested) return;
+    card.dataset.statusRequested = 'true';
+    const result = await getNativePushStatus().catch(() => null);
+    if (!card.isConnected || abort.signal.aborted) return;
+    nativePushStatus = result;
     const copy = card.querySelector<HTMLElement>('[data-sd-native-push-copy]');
     const state = card.querySelector<HTMLElement>('[data-sd-native-push-state]');
     if (!nativePushStatus?.supported) {
@@ -123,8 +127,9 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           notificationLabel.textContent = 'Notifications';
         }
         if (dataLabel) {
-          dataLabel.before(notificationLabel, notificationCard);
-        } else if (notificationCard.parentElement === main) {
+          if (notificationCard.nextElementSibling !== dataLabel || notificationLabel.nextElementSibling !== notificationCard)
+            dataLabel.before(notificationLabel, notificationCard);
+        } else if (main.firstElementChild !== notificationLabel || notificationLabel.nextElementSibling !== notificationCard) {
           main.prepend(notificationLabel, notificationCard);
         }
       }
@@ -158,7 +163,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
 
     if (page === 'data') {
       const title = main.querySelector('h1');
-      if (title) title.textContent = 'Backup & restore';
+      if (title && title.textContent !== 'Backup & restore') title.textContent = 'Backup & restore';
       const rows = [...main.querySelectorAll<HTMLElement>('.entry')];
       const exportRow = rows.find(row => row.textContent?.includes('Export data'));
       const importRow = rows.find(row => row.textContent?.includes('Import data'));
@@ -261,12 +266,12 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
         </div>
         <p class="privacy sd-privacy-note"><span aria-hidden="true">✓</span><span>Your data stays in your personal workspace. Clearing data requires confirmation.</span></p>`;
     }
+    void syncNativePushCard();
     refineSettingsUi();
     const catDialog=root.querySelector<HTMLElement>('.dialog[aria-label="New category"]');
     if(catDialog&&!catDialog.classList.contains('sd-category-dialog')){catDialog.classList.add('sd-category-dialog');if(innerWidth>620){catDialog.style.setProperty('width','360px','important');catDialog.style.setProperty('max-width','360px','important');catDialog.style.setProperty('min-width','0','important');}const name=catDialog.querySelector<HTMLInputElement>('#scname');if(name)name.placeholder='Enter category name';const add=catDialog.querySelector('[data-a="save"]');if(add)add.textContent='Add category';const typeLabel=Array.from(catDialog.querySelectorAll<HTMLElement>('.muted')).find(n=>n.textContent==='Category type');if(typeLabel?.nextElementSibling){const typeValue=typeLabel.nextElementSibling;const row=document.createElement('div');row.className='sd-category-type';typeLabel.before(row);row.append(typeLabel,typeValue);}}
     installSettingsBottomNavigation(root);
     decorateCompletedNavigation(root);
-    void syncNativePushCard();
   };
   const project = () => {
     const state = engine.store.getState();
@@ -303,7 +308,13 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     syncChrome();
   };
 
-  const mutationObserver = new MutationObserver(() => queueMicrotask(syncChrome));
+  const mutationObserver = new MutationObserver(() => {
+    mutationObserver.disconnect();
+    try { syncChrome(); }
+    finally {
+      if (!abort.signal.aborted) mutationObserver.observe(root, { childList: true, subtree: true });
+    }
+  });
   mutationObserver.observe(root, { childList: true, subtree: true });
   let resizeTimer = 0;
   window.addEventListener('resize', () => { window.clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => { bridge.setDevice(sourceDevice()); syncChrome(); }, 80); }, { signal: abort.signal });
@@ -322,7 +333,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           if (nativePushStatus.subscribed) await unsubscribeNativePush(user.id);
           else await subscribeToNativePush(user.id, `${navigator.platform || 'Device'} · ${new Date().toLocaleDateString()}`);
           showSharedToast(root, nativePushStatus.subscribed ? 'Native notifications disabled' : 'Native notifications enabled');
-          await syncNativePushCard();
+          await syncNativePushCard(true);
         } catch (error) {
           showSharedToast(root, error instanceof Error ? error.message : 'Unable to update notifications');
         } finally { button.disabled = false; }
