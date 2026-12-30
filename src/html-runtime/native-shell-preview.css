@@ -1441,3 +1441,8 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
  #sd5 .records-enhanced .filters button{padding-inline:1px!important;font-size:11px!important}
 }
 #sdc1 [data-a="go:telegram"],#sdc1 [data-act="go:telegram"]{display:none!important}
+
+/* Unified bulk selection controls for records and lending. */
+#ns-route-host :is(#m15,#sd5,#final6) .sd-lending-selection-circle{border-radius:4px!important}
+#ns-route-host :is(#m15,#sd5) :is(.record[aria-selected=true],.record.selected,.transaction[aria-selected=true],.transaction.selected){background:color-mix(in srgb,var(--sd-accent) 8%,var(--sd-surface-2))!important;box-shadow:inset 3px 0 0 var(--sd-accent)!important}
+#ns-route-host :is(#m15,#sd5) :is(.record[aria-selected=true],.record.selected,.transaction[aria-selected=true])::before{content:'✓';display:grid;place-items:center;position:absolute;left:10px;top:50%;width:20px;height:20px;transform:translateY(-50%);border-radius:4px;background:var(--sd-accent);color:#fff;font-size:12px;font-weight:700}
