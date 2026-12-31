@@ -16,5 +16,5 @@ self.addEventListener('push',event=>event.waitUntil((async()=>{
 })()));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  event.waitUntil(self.clients.openWindow('/SpendReserve/app/?route=settings&sub=' + (event.notification.data?.backup ? 'data' : 'inbox')));
+  event.waitUntil(self.clients.openWindow('/SpendReserve/app/?route=settings&sub=' + (event.notification.data?.url ? event.notification.data.url.replace('/SpendReserve/app/?','') : (event.notification.data?.backup ? 'route=settings&sub=data' : 'route=settings&sub=inbox'))));
 });
