@@ -27,6 +27,7 @@ import './lending-refinements.css';
 import './integrations-refinements.css';
 import './settings-refinements.css';
 import { SpendDeskApplicationEngine } from './application-engine';
+import { listNotificationLogs } from '../lib/webPush';
 import { completedPageFor, navigateCompletedPreview, registerPersistentShellNavigator } from './cumulative-preview';
 import { mountAnalyticsRuntime } from './analytics-runtime';
 import { mountDashboardRuntime } from './dashboard-runtime';
@@ -1578,6 +1579,21 @@ async function start() {
   bell.type='button';bell.className='plain sr-bell';bell.setAttribute('aria-label','Notification history');
   bell.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20q2 2 4 0"/></svg>';
   headerEl.querySelector(':scope > .row:last-child')?.prepend(bell);
+  const bellBadge=document.createElement('span');
+  bellBadge.className='sr-bell-badge'; bellBadge.hidden=true; bell.append(bellBadge);
+  const refreshBellBadge=async()=>{
+    const userId=engine.store.getState().identity.userId;
+    if(!userId)return;
+    try{
+      const result=await listNotificationLogs(userId);
+      const count=result.rows.filter(row=>!row.read_at && (!result.clearedAt || row.created_at>result.clearedAt)).length;
+      bellBadge.textContent=count>99?'99+':String(count); bellBadge.hidden=count===0;
+      bell.setAttribute('aria-label',count?'Notification history, '+count+' unread':'Notification history');
+    }catch{}
+  };
+  void refreshBellBadge();
+  window.addEventListener('spendreserve:notifications-changed',()=>void refreshBellBadge());
+  window.setInterval(()=>void refreshBellBadge(),60000);
   const compactBack = createContextBack();
   const desktopBack = createContextBack();
   headerBrand.prepend(compactBack);
