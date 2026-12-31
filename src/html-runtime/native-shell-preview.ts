@@ -1422,11 +1422,11 @@ async function start() {
         input.click();
       };
       const stop=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
-      const unavailable=(event:Event)=>{const target=event.target as HTMLElement|null;if(target?.closest('#sr-inbox,.sr-history-clear,.sr-history-mark-read,.sr-history-settings'))return;stop(event);const trigger=target?.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');if(trigger)startInline('',trigger)?.finish('This action is unavailable for this workspace.','info');else feedback('This operation is not connected yet. No data was changed.','warning');};
+      const unavailable=(event:Event)=>{const target=event.target as HTMLElement|null;if(target?.closest('#sr-inbox,.sr-history-clear,.sr-history-mark-read,.sr-history-settings,[role="alertdialog"],.overlay,.sd-modal,.sd-confirmation'))return;stop(event);const trigger=target?.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');if(trigger)startInline('',trigger)?.finish('This action is unavailable for this workspace.','info');else feedback('This operation is not connected yet. No data was changed.','warning');};
       document.addEventListener('click',event=>{
         const el=event.target as HTMLElement;
         const root=el.closest('#ns-settings,#ns-integrations');
-        if(!root||!workspaceSave||el.closest('#sr-inbox,.sr-history-clear,.sr-history-mark-read,.sr-history-settings'))return;
+        if(!root||!workspaceSave||el.closest('#sr-inbox,.sr-history-clear,.sr-history-mark-read,.sr-history-settings,[role="alertdialog"],.overlay,.sd-modal,.sd-confirmation'))return;
         const b=el.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');
         if(!b)return;
         if(b.closest('[data-page],[data-pop]'))return;
@@ -1640,7 +1640,7 @@ async function start() {
     const title = getRouteSubpageTitle(active);
     const isHistory = title === 'Notification history';
     const sourceBack = roots[active].querySelector<HTMLButtonElement>('.main > header .back');
-    const showBack = Boolean(title) && !isHistory;
+    const showBack = Boolean(title);
     const showTitle = Boolean(title);
     headerEl.classList.toggle('is-subpage', showTitle);
     headerEl.classList.toggle('is-history', isHistory);
