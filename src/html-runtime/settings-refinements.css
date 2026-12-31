@@ -162,3 +162,14 @@ html,body{background:#f0f2f5}
 }
 
 /* N18.12 publish marker */
+
+
+/* N18.13: compact format selectors and right-aligned history actions. */
+#sc1 #sccurrency,#sc1 #scdateformat{box-sizing:border-box!important;min-height:44px!important;height:44px!important;max-width:100%!important;padding:0 38px 0 14px!important;font:500 14px/1.2 var(--font-sans,Inter,system-ui,sans-serif)!important;letter-spacing:0!important}
+#sc1 #sccurrency option,#sc1 #scdateformat option{font-size:14px!important}
+@media(max-width:899px){
+  #sc1 #sccurrency,#sc1 #scdateformat{font-size:14px!important;min-width:0!important;width:100%!important}
+  #sc1 #sr-inbox .sr-history-actions{flex-wrap:nowrap!important;justify-content:space-between!important;gap:8px!important}
+  #sc1 #sr-inbox .sr-history-action-group{margin-left:auto!important;flex:0 0 auto!important;justify-content:flex-end!important}
+  #sc1 #sr-inbox .sr-history-settings{width:32px!important;height:32px!important;flex:0 0 32px!important}
+}
