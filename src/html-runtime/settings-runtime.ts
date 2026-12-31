@@ -205,7 +205,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
         </div>
         <div class="label">Connected services</div>
         <div class="group sd-privacy-actions">
-          <button type="button" class="entry" data-a="go:integrations"><span><strong>Integrations</strong><small>Google Sheets, Drive and Telegram</small></span><span aria-hidden="true">›</span></button>
+          <button type="button" class="entry" data-a="go:integrations"><span><strong>Integrations</strong><small>Google Sheets and Drive</small></span><span aria-hidden="true">›</span></button>
         </div>
         <div class="label">Legal</div>
         <div class="group" data-sd-legal>
@@ -264,14 +264,19 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           el.addEventListener('click', act); return el;
         };
         function statement(raw: string, kind: string): string[] {
-  const pieces = raw.split(' · ');
+  const pieces = raw.split(' · ').map(part => part.trim()).filter(Boolean);
   const amount = pieces[1] || '';
   if (kind === 'backup_failure' || /backup failed|backup needs attention/i.test(raw)) return ['Backup failed', 'Google Drive · Review backup settings'];
   if (kind === 'backup_success' || /backup completed|backup saved/i.test(raw)) return ['Backup saved', 'Google Drive'];
-  if (kind === 'expense' || pieces[0] === 'Expense recorded') return [amount ? amount + ' spent' : 'Expense recorded', 'Transactions'];
-  if (kind === 'income' || pieces[0] === 'Income received') return [amount ? amount + ' received' : 'Income received', 'Transactions'];
-  return [pieces[0] || 'SpendReserve', amount || 'SpendReserve'];
+  if (kind === 'expense' || pieces[0] === 'Expense recorded') return [amount ? amount + ' spent' : 'Expense recorded', pieces.slice(2).join(' · ') || 'Transactions'];
+  if (kind === 'income' || pieces[0] === 'Income received') return [amount ? amount + ' received' : 'Income received', pieces.slice(2).join(' · ') || 'Transactions'];
+  return [pieces[0] || 'SpendReserve', pieces.slice(1).join(' · ') || 'SpendReserve'];
         }
+        const formatDetail = (raw: string) => {
+          const clean = raw.trim();
+          if (!clean || /^(transactions?|spendreserve)$/i.test(clean)) return '';
+          return clean.split(' · ').map(part => part.trim()).filter(Boolean).join(' · ');
+        };
         const render = () => {
           inbox.replaceChildren();
           const visible = rows.filter(r => !state.cleared || r.created_at > state.cleared);
@@ -320,7 +325,10 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             const date = new Date(row.created_at), day = date.toDateString();
             const group = day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday' : date.toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
             if (group !== previous) { const heading = document.createElement('h3'); heading.textContent = group; inbox.append(heading); groupContainer = document.createElement('div'); groupContainer.className = 'sr-history-group'; inbox.append(groupContainer); previous = group; }
-            const [title, detail] = row.title && row.title !== 'SpendReserve' ? [row.title, row.body || ''] : statement(row.body || row.title || '', '');
+            const rawBody = (row.body || '').trim();
+            const parsed = statement(rawBody || row.title || '', '');
+            const title = row.title && row.title !== 'SpendReserve' ? row.title : parsed[0];
+            const detail = formatDetail(rawBody) || (rawBody ? parsed[1] : '');
             const mark = () => { if(unread(row)){ void markNotificationsRead(userId, [String(row.id)]).then(() => { row.read_at = new Date().toISOString(); state.read = state.read.filter(id => id !== String(row.id)); persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {}); } };
             const item = document.createElement('article');
             const entry = button(title, () => { mark(); render(); });
