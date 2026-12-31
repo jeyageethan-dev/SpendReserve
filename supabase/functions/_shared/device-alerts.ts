@@ -16,6 +16,7 @@ function message(type:string,label:string,amount:string,context:Context){
     const title=amount?amount+(type==='expense'?' spent':type==='salary'?' salary received':' received'):label;
     return {title,body:[category,detail].filter(Boolean).join(' · ')||'Transactions',push:[title+(category&&type==='expense'?' on '+category:''),detail||'Transactions']};
   }
+  if(type==='delete'){const body=category||'A transaction was deleted from your records.';return {title:label,body,push:[label,body]};}
   const backup=type==='backup_success'||type==='backup_failure';
   const title=backup?(type==='backup_success'?'Backup saved':'Backup failed'):label;
   const body=backup?(type==='backup_failure'?'Open backup settings to review.':(automatic?'Scheduled backup':'Backup')+' saved to Google Drive.'):(amount||({test:'This device can receive SpendReserve alerts.',batch:'Open Transactions to review the new records.'} as Record<string,string>)[type]||'Open SpendReserve for details.');
