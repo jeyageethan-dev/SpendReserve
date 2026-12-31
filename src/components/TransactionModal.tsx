@@ -278,7 +278,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       category,
       paymentMethod,
       date: txDate,
-      time: nowTime,
+      // Editing is a content update, not a new transaction. Keep the original
+      // event time so the record stays in its existing chronological position.
+      time: editingTransaction?.time || nowTime,
       notes: notes.trim(),
       receiptImage: receiptImage || undefined,
       sendSmsTo: defaultAlertPhone ? defaultAlertPhone : undefined,
