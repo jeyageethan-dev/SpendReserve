@@ -284,9 +284,19 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             void markNotificationsRead(userId, visible.map(r => String(r.id))).then(() => { visible.forEach(r => { r.read_at = new Date().toISOString(); }); state.read = []; persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {});
           }));
           if (visible.length) actions.append(button('Clear all', () => { undo = state.cleared; void clearNotifications(userId).then(now => { state.cleared = now; visible.forEach(r => { r.read_at = now; }); persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {}); }));
+          const settingsButton = button('', () => bridge.restorePage('notifications'));
+          settingsButton.className = 'sr-history-settings';
+          settingsButton.setAttribute('aria-label', 'Notification settings');
+          settingsButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 0 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 0 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 0 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3h-.2a1.8 1.8 0 0 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 0 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 0 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 0 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 0 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z"/></svg>';
+          actions.append(settingsButton);
           controls.append(actions);
           inbox.append(controls);
-          if (!visible.length) inbox.append('No notifications yet');
+          if (!visible.length) {
+            const empty = document.createElement('div');
+            empty.className = 'sr-empty-state';
+            empty.innerHTML = '<span class="sr-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8"/><path d="M10 20q2 2 4 0"/></svg></span><strong>No notifications yet</strong><p>When you receive alerts, they will appear here.</p>';
+            inbox.append(empty);
+          }
           if (undo !== undefined) inbox.append(button('Undo clear', () => { state.cleared = undo!; undo = undefined; persist(); render(); }));
           const today = new Date(), yesterday = new Date(); yesterday.setDate(today.getDate()-1);
           let previous = '';
