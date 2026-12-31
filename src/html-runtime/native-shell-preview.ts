@@ -520,7 +520,7 @@ async function start() {
     // paths are deliberately unavailable until revision-safe persistence.
     shell.addEventListener('click',event=>{
       const target=event.target as Element;
-      if(!target.closest('[data-page],[data-pop="account"],[data-pop="sync"],.sd-native-header-pop,.sd-auth-stage-bar,.ns-subpage-back')&&!(draft&&target.closest('[data-pop="calendar"],[data-pop="add"]'))){event.preventDefault();event.stopImmediatePropagation();}
+      if(!target.closest('.sr-bell,[data-page],[data-pop="account"],[data-pop="sync"],.sd-native-header-pop,.sd-auth-stage-bar,.ns-subpage-back')&&!(draft&&target.closest('[data-pop="calendar"],[data-pop="add"]'))){event.preventDefault();event.stopImmediatePropagation();}
     },true);
     // Sync is a status/recovery surface, not an integration menu. The QA-only
     // diagnostics are opt-in; native page actions reuse the same checked handlers.
@@ -1577,20 +1577,6 @@ async function start() {
   const bell=document.createElement('button');
   bell.type='button';bell.className='plain sr-bell';bell.setAttribute('aria-label','Notification history');
   bell.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20q2 2 4 0"/></svg>';
-  // Own the target click at the bell so route adapters cannot swallow it.
-  // The inbox is a real Settings subpage, not a toast or a transient popover.
-  bell.addEventListener('click', event => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    if(active==='settings'&&window.__spendDeskSettingsC1?.snapshot().page==='inbox')return;
-    setActive('settings',true);
-    restoreNativeLocation('settings','inbox');
-    window.__spendDeskSettingsC1?.restorePage('inbox');
-    const url=new URL(location.href);
-    url.searchParams.set('route','settings');
-    url.searchParams.set('sub','inbox');
-    history.replaceState({...history.state,route:'settings',sub:'inbox',fromBell:true},'',url);
-  });
   headerEl.querySelector(':scope > .row:last-child')?.prepend(bell);
   const compactBack = createContextBack();
   const desktopBack = createContextBack();
