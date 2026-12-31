@@ -697,8 +697,8 @@ async function start() {
                 if(!loans.length&&!paid.length&&!fresh.length)return;
                 const t=fresh[0],loan=loans[0];
                 const type=loans.length+paid.length>1?'batch':loan?(loan.type==='lent'?'lend':'borrow'):paid.length?'repay':fresh.length>1?'batch':t.type==='cash_added'?(t.salarySource==='Salary'?'salary':'income'):'expense';
-                const amount=['repay','batch'].includes(type)?'':engine.store.getState().settings.currency+' '+(loan||t).amount.toLocaleString('en-US');
-                if(!stageInvalidated)await stageClient().functions.invoke('send-web-push',{body:{type,amount,tag:hash}});
+                const amount=['repay','batch'].includes(type)?'':(engine.store.getState().settings.currency === 'LKR' ? 'Rs' : engine.store.getState().settings.currency)+' '+(loan||t).amount.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+                if(!stageInvalidated)await stageClient().functions.invoke('send-web-push',{body:{type,amount,tag:hash,category:t?.category,source:t?.salarySource,method:t?.paymentMethod}});
               }).catch(()=>{ /* Alerts must never interrupt a confirmed sync. */ });
             }
           }
@@ -1191,9 +1191,9 @@ async function start() {
           if(!backupNetworkEligible(network,reportedBackupNetwork()))throw Error('Network condition not met');
           const v=await deliveryInvoke('drive_upload',{expectedHash:hash,backup:data,automatic});if(v.uploaded!==true)throw Error('Upload not confirmed');
           await refreshDelivery();
-          if(productionWorkspaceBuild)void stageClient().functions.invoke('send-web-push',{body:{type:'backup_success',tag:hash}}).catch(()=>{});
+          if(productionWorkspaceBuild)void stageClient().functions.invoke('send-web-push',{body:{type:'backup_success',tag:hash,automatic}}).catch(()=>{});
         }catch(error){
-          if(productionWorkspaceBuild)void stageClient().functions.invoke('send-web-push',{body:{type:'backup_failure',tag:hash||'backup'}}).catch(()=>{});
+          if(productionWorkspaceBuild)void stageClient().functions.invoke('send-web-push',{body:{type:'backup_failure',automatic,tag:hash||'backup'}}).catch(()=>{});
           throw error;
         }
       };
@@ -1424,7 +1424,7 @@ async function start() {
       document.addEventListener('click',event=>{
         const el=event.target as HTMLElement;
         const root=el.closest('#ns-settings,#ns-integrations');
-        if(!root||!workspaceSave)return;
+        if(!root||!workspaceSave||el.closest('#sr-inbox'))return;
         const b=el.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');
         if(!b)return;
         if(b.closest('[data-page],[data-pop]'))return;
