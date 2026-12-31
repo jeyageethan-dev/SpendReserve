@@ -8,10 +8,11 @@ const callbackEvent = (stage: 'state_unavailable' | 'cancelled' | 'state_decrypt
 // Google must return the authorization code to the Edge Function, never to the
 // static GitHub Pages application. APP_ORIGIN is used only after the server has
 // validated the state and exchanged the code.
-const nativeReturnPath = '/native-shell-preview.html';
+const nativeReturnPath = '/SpendReserve/app/';
 const returnToApp = (appOrigin: string, stored: unknown, status: string) => {
-  const target = new URL(appOrigin + (stored === appOrigin + nativeReturnPath ? nativeReturnPath : '/'));
-  if (stored === appOrigin + nativeReturnPath) {
+  const isNative = stored === appOrigin + nativeReturnPath || stored === appOrigin + '/SpendReserve/app/';
+  const target = new URL(isNative ? nativeReturnPath : '/SpendReserve/', appOrigin + '/');
+  if (isNative) {
     target.searchParams.set('stage', 'auth');
     target.searchParams.set('draft', '1');
     target.searchParams.set('route', 'integrations');
@@ -102,11 +103,10 @@ Deno.serve(async (request) => {
     console.warn('google_sheets_oauth_exchange_reason:invalid_client_secret_configuration');
     return json({ error: 'oauth_client_configuration_invalid' }, 503);
   }
-  let returnOrigin = config.appOrigin;
-  if (payload.returnRoute === 'native' && config.appOrigin === 'https://jeyageethan-official.github.io/spend-desk') {
+  const configuredOrigin = new URL(config.appOrigin).origin;
+  const returnOrigin = configuredOrigin + (payload.returnRoute === 'native' ? nativeReturnPath : '/');
     const enrollment = await db.from('spenddesk_validated_accounts').select('user_id').eq('user_id',user.id).maybeSingle();
     if (enrollment.error || enrollment.data?.user_id !== user.id) return json({error:'account_not_enrolled'},403);
-    returnOrigin += nativeReturnPath;
   }
   const state = randomUrlToken();
   const verifier = randomUrlToken(48);
