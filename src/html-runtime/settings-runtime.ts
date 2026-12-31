@@ -301,7 +301,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           const settingsButton = button('', () => bridge.restorePage('notifications'));
           settingsButton.className = 'sr-history-settings';
           settingsButton.setAttribute('aria-label', 'Notification settings');
-          settingsButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 0 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 0 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 0 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3h-.2a1.8 1.8 0 0 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 0 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 0 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 0 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 0 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z"/></svg>';
+          settingsButton.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.75a2 2 0 0 1 2 2v.18a6.75 6.75 0 0 1 1.7.98l.16-.09a2 2 0 1 1 2 3.46l-.16.09a6.75 6.75 0 0 1 0 1.96l.16.09a2 2 0 1 1-2 3.46l-.16-.09a6.75 6.75 0 0 1-1.7.98v.18a2 2 0 1 1-4 0v-.18a6.75 6.75 0 0 1-1.7-.98l-.16.09a2 2 0 1 1-2-3.46l.16-.09a6.75 6.75 0 0 1 0-1.96l-.16-.09a2 2 0 1 1 2-3.46l.16.09a6.75 6.75 0 0 1 1.7-.98v-.18a2 2 0 0 1 2-2Z"/><circle cx="12" cy="12" r="2.35"/></svg>';
           actions.append(settingsButton);
           controls.append(actions);
           inbox.append(controls);
