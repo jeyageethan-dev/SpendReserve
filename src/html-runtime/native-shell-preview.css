@@ -1462,16 +1462,33 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 }
 #ns-route-host :is(#m15,#sd5) :is(.record[aria-selected=true],.record.selected,.transaction[aria-selected=true],.transaction.selected){background:color-mix(in srgb,var(--sd-accent) 8%,var(--sd-surface-2))!important;box-shadow:inset 3px 0 0 var(--sd-accent)!important}
 #ns-route-host :is(#m15,#sd5) :is(.record[aria-selected=true],.record.selected,.transaction[aria-selected=true])::before{content:'✓';display:grid;place-items:center;position:absolute;left:10px;top:50%;width:20px;height:20px;transform:translateY(-50%);border-radius:4px;background:var(--sd-accent);color:#fff;font-size:12px;font-weight:700}
-#ns-route-host #final6 .sd-person-group summary[role=checkbox]::before {
-  content: ''; box-sizing: border-box; flex: 0 0 20px; width: 20px; height: 20px;
-  display: inline-grid; place-items: center; border: 1px solid var(--sd-ink-muted);
-  border-radius: 50%; color: white; font: 600 12px/1 var(--sd-font-sans);
+
+#ns-route-host #final6 summary:is([aria-checked=true],[aria-checked=mixed]) > .sd-contact-avatar {
+  position: relative;
+  background: var(--sd-income);
+  color: transparent;
 }
-#ns-route-host #final6 .sd-person-group summary[aria-checked=true]::before,
-#ns-route-host #final6 .sd-person-group summary[aria-checked=mixed]::before {
-  content: '✓'; background: var(--sd-income); border-color: var(--sd-income);
+#ns-route-host #final6 summary[aria-checked] > .sd-contact-avatar::after {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: white;
+  font: 600 16px/1 var(--sd-font-sans);
 }
-#ns-route-host #final6 .sd-person-group summary[aria-checked=mixed]::before {content: '−'}
-#ns-route-host #final6 .sd-person-group summary[aria-checked=true] {
-  outline: 2px solid var(--sd-income); outline-offset: -2px; border-radius: 8px;
+#ns-route-host #final6 summary[aria-checked=true] > .sd-contact-avatar::after { content: '✓'; }
+#ns-route-host #final6 summary[aria-checked=mixed] > .sd-contact-avatar::after { content: '−'; }
+#ns-route-host #final6 .sd-contact-body .entry.sd-lending-selection-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#ns-route-host #final6 .sd-contact-body .sd-lending-selection-circle {
+  align-self: center;
+  margin: 0;
+}
+#ns-route-host #final6 .sd-contact-body .entry.sd-lending-selected {
+  background: var(--sd-surface) !important;
+  box-shadow: inset 0 0 0 2px var(--sd-income);
+  border-radius: 8px;
 }
