@@ -1,10 +1,20 @@
 // Isolated push scope. Never intercept app navigation or cache ledger data.
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
+function statement(raw, kind) {
+  const pieces = raw.split(' · ');
+  const amount = pieces[1] || '';
+  if (kind === 'backup_failure' || /backup failed|backup needs attention/i.test(raw)) return ['Backup failed', 'Google Drive · Tap to retry'];
+  if (kind === 'backup_success' || /backup completed|backup saved/i.test(raw)) return ['Backup saved', 'Google Drive'];
+  if (kind === 'expense' || pieces[0] === 'Expense recorded') return [amount ? amount + ' spent' : 'Expense recorded', 'Transactions'];
+  if (kind === 'income' || pieces[0] === 'Income received') return [amount ? amount + ' received' : 'Income received', 'Transactions'];
+  return [pieces[0] || 'SpendReserve', amount || 'SpendReserve'];
+}
 self.addEventListener('push',event=>event.waitUntil((async()=>{
   const data=event.data?.json()||{};
-  await self.registration.showNotification('SpendReserve',{body:String(data.body||'New alert'),icon:'/SpendReserve/sr-light-padded.png',tag:data.tag});
+  const [title, body] = statement(String(data.body || 'New alert'), data.type);
+  await self.registration.showNotification(title,{body,data:{backup:title==='Backup failed'},icon:'/SpendReserve/sr-light-padded.png',tag:data.tag});
 })()));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  event.waitUntil(self.clients.openWindow('/SpendReserve/app/'));
+  event.waitUntil(self.clients.openWindow('/SpendReserve/app/?route=settings&sub=' + (event.notification.data?.backup ? 'data' : 'inbox')));
 });
