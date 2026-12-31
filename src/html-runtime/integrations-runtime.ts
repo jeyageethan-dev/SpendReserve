@@ -100,11 +100,9 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
     }
     const page = completedPageFor(target);
     if (page) { event.preventDefault(); event.stopImmediatePropagation(); navigateCompletedPreview(page); return; }
-    // The original source presents demo connection flows. Keep their approved
-    // UI, but never let them assert a real connection in this isolated app.
-    if (target.closest<HTMLElement>('[data-act^="connect:"],[data-act="authorizeTelegram"]')) {
-      event.preventDefault(); event.stopImmediatePropagation(); showSharedToast(root, 'Connection is unavailable in local isolation', false); return;
-    }
+    // Provider connection actions are handled by the verified integration flow.
+    // Do not intercept them here: the old local-isolation guard made Google Sheets
+    // appear unavailable even when the signed-in workspace was eligible to connect.
   }, { capture: true, signal: abort.signal });
   document.addEventListener('click', event => { if (!root.contains(event.target as Node) && !(event.target as Element).closest('#native-shell')) closeSharedHeaderPopovers(root); }, { capture: true, signal: abort.signal });
   installContextualAddMenu({ root, trigger: () => root.querySelector<HTMLElement>('[data-pop="add"],[data-sd-integrations-add]'), items: transactionAddItems, onAction: action => { const next = action as 'cash-in' | 'expense' | 'bank-sms'; if (options.onContextualAdd) options.onContextualAdd(next); else openContextualTransactionAdd(next); } });
