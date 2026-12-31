@@ -1590,7 +1590,7 @@ async function start() {
     try{
       const result=await listNotificationLogs(userId);
       const count=result.rows.filter(row=>!row.read_at && (!result.clearedAt || row.created_at>result.clearedAt)).length;
-      bellBadge.textContent=count>99?'99+':String(count); bellBadge.hidden=count===0;
+      bellBadge.textContent=''; bellBadge.hidden=count===0;
       bell.setAttribute('aria-label',count?'Notification history, '+count+' unread':'Notification history');
     }catch{}
   };
@@ -1640,12 +1640,15 @@ async function start() {
 
   const renderSubpageHeader = () => {
     const title = getRouteSubpageTitle(active);
+    const isHistory = title === 'Notification history';
     const sourceBack = roots[active].querySelector<HTMLButtonElement>('.main > header .back');
-    const showBack = Boolean(title);
-    headerEl.classList.toggle('is-subpage', showBack);
+    const showBack = Boolean(title) && !isHistory;
+    const showTitle = Boolean(title);
+    headerEl.classList.toggle('is-subpage', showTitle);
+    headerEl.classList.toggle('is-history', isHistory);
     for(const back of [compactBack,desktopBack])if(back.hidden!==!showBack)back.hidden=!showBack;
     compactBack.disabled = desktopBack.disabled = Boolean(sourceBack?.disabled);
-    if(contextTitle.hidden!==!showBack)contextTitle.hidden = !showBack;
+    if(contextTitle.hidden!==!showTitle)contextTitle.hidden=!showTitle;
     if (contextTitle.textContent !== (title || '')) contextTitle.textContent = title || '';
   };
   syncShellSubpage = renderSubpageHeader;
