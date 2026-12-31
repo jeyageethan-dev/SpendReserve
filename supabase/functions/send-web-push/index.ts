@@ -10,6 +10,8 @@ Deno.serve(async req=>{
     const labels:Record<string,string>={test:'Test notification',income:'Income received',expense:'Expense recorded',salary:'Salary received',lend:'Money lent',borrow:'Money borrowed',repay:'Payment recorded',batch:'New transactions saved',backup:'Backup needs attention',backup_success:'Backup completed successfully',backup_failure:'Backup failed — check Drive status'};
     if(!Object.hasOwn(labels,input.type))return new Response('Invalid alert',{headers,status:400});
     const amount=/^[A-Za-z₹$€£. ]{1,10} [0-9,.]{1,24}$/.test(input.amount)?input.amount:'';
-    return Response.json(await send(user.id,input.type,labels[input.type],amount,String(input.tag||crypto.randomUUID()).slice(0,100)),{headers});
+    const field=(value:unknown)=>typeof value==='string'?value.trim().replace(/[\r\n]/g,' ').slice(0,48):'';
+    const context={category:field(input.category),source:field(input.source),method:field(input.method),automatic:input.automatic===true};
+    return Response.json(await send(user.id,input.type,labels[input.type],amount,String(input.tag||crypto.randomUUID()).slice(0,100),context),{headers});
   }catch{return new Response('Notifications unavailable',{status:503,headers})}
 });
