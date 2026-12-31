@@ -105,9 +105,6 @@ Deno.serve(async (request) => {
   }
   const configuredOrigin = new URL(config.appOrigin).origin;
   const returnOrigin = configuredOrigin + (payload.returnRoute === 'native' ? nativeReturnPath : '/');
-    const enrollment = await db.from('spenddesk_validated_accounts').select('user_id').eq('user_id',user.id).maybeSingle();
-    if (enrollment.error || enrollment.data?.user_id !== user.id) return json({error:'account_not_enrolled'},403);
-  }
   const state = randomUrlToken();
   const verifier = randomUrlToken(48);
   const challenge = await sha256(verifier);
