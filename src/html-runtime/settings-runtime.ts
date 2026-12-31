@@ -248,7 +248,8 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     const userId=engine.store.getState().identity.userId;
     if(inbox&&!inbox.dataset.ready&&userId){
       inbox.dataset.ready='yes';
-      void listNotificationLogs(userId).then(result=>{\n        const rows = result.rows;
+      void listNotificationLogs(userId).then(result=>{
+        const rows = result.rows;
         if(!inbox.isConnected||abort.signal.aborted||userId!==engine.store.getState().identity.userId)return;
         const key = 'sr-notifications:' + userId;
         let state: { read: string[]; cleared: string } = {read: [], cleared: result.clearedAt || ''};
