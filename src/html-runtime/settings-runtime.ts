@@ -265,7 +265,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
         function statement(raw: string, kind: string): string[] {
   const pieces = raw.split(' · ');
   const amount = pieces[1] || '';
-  if (kind === 'backup_failure' || /backup failed|backup needs attention/i.test(raw)) return ['Backup failed', 'Google Drive · Tap to retry'];
+  if (kind === 'backup_failure' || /backup failed|backup needs attention/i.test(raw)) return ['Backup failed', 'Google Drive · Review backup settings'];
   if (kind === 'backup_success' || /backup completed|backup saved/i.test(raw)) return ['Backup saved', 'Google Drive'];
   if (kind === 'expense' || pieces[0] === 'Expense recorded') return [amount ? amount + ' spent' : 'Expense recorded', 'Transactions'];
   if (kind === 'income' || pieces[0] === 'Income received') return [amount ? amount + ' received' : 'Income received', 'Transactions'];
@@ -294,16 +294,17 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             const date = new Date(row.created_at), day = date.toDateString();
             const group = day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday' : 'Earlier';
             if (group !== previous) { const heading = document.createElement('h3'); heading.textContent = group; inbox.append(heading); previous = group; }
-            const [title, detail] = statement(row.body || row.title || '', '');
+            const [title, detail] = row.title && row.title !== 'SpendReserve' ? [row.title, row.body || ''] : statement(row.body || row.title || '', '');
             const mark = () => { if(unread(row)){state.read.push(String(row.id)); persist();} };
             const item = document.createElement('article');
             const entry = button(title, () => { mark(); render(); });
             entry.className = 'sr-history-entry'; entry.dataset.unread = String(unread(row));
             entry.setAttribute('aria-label', (unread(row) ? 'Unread. ' : 'Read. ') + title);
             const caption = document.createElement('small');
-            caption.textContent = detail + ' · ' + date.toLocaleString([],group === 'Earlier' ? {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'} : {hour:'numeric',minute:'2-digit'});
-            item.append(entry,caption);
-            if (title === 'Backup failed') item.append(button('Retry backup', () => {
+            caption.textContent = detail;
+            const time=document.createElement('time'); time.dateTime=date.toISOString(); time.textContent=date.toLocaleString([],group === 'Earlier' ? {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'} : {hour:'numeric',minute:'2-digit'});
+            item.append(entry,caption,time);
+            if (title === 'Backup failed') item.append(button('Review backup', () => {
               mark(); bridge.restorePage('data');
             }));
             inbox.append(item);
