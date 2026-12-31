@@ -12,7 +12,7 @@ import { formatRecordDate, validDateFormat, type VerifiedSignInMethod, type Date
 import type { CategoryDef } from '../lib/storage';
 import { smartWalletOverview, type SmartWallet } from '../lib/smartWallets';
 import { getSupabase } from '../lib/supabase';
-import { listNotificationLogs, deviceInfo, getNativePushStatus, subscribeToNativePush, unsubscribeNativePush, type NativePushStatus } from '../lib/webPush';
+import { listNotificationLogs, markNotificationsRead, clearNotifications, deviceInfo, getNativePushStatus, subscribeToNativePush, unsubscribeNativePush, type NativePushStatus } from '../lib/webPush';
 
 type SourceCategory = { id: string | number; name: string; type?: string; used?: number; icon?: string };
 type SourceSnapshot = { method?: VerifiedSignInMethod; dateFormat?: DateFormat; profileDraft?: {avatar:string|null;busy:boolean}; profile: { name: string; email: string; avatar: string | null }; appearance: 'System' | 'Light' | 'Dark'; currency: string; categories: SourceCategory[]; wallets?: SmartWallet[]; page: string; dialog?: string; filter?: string; selected?: string | number };
@@ -248,13 +248,13 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     const userId=engine.store.getState().identity.userId;
     if(inbox&&!inbox.dataset.ready&&userId){
       inbox.dataset.ready='yes';
-      void listNotificationLogs(userId).then(rows=>{
+      void listNotificationLogs(userId).then(result=>{\n        const rows = result.rows;
         if(!inbox.isConnected||abort.signal.aborted||userId!==engine.store.getState().identity.userId)return;
         const key = 'sr-notifications:' + userId;
-        let state: { read: string[]; cleared: string } = {read: [], cleared: ''};
+        let state: { read: string[]; cleared: string } = {read: [], cleared: result.clearedAt || ''};
         try {
           const saved = JSON.parse(localStorage.getItem(key) || '{}');
-          if (Array.isArray(saved.read) && typeof saved.cleared === 'string') state = saved;
+          if (Array.isArray(saved.read) && typeof saved.cleared === 'string' && !state.cleared) state = saved;
         } catch { /* Storage may be unavailable in private browsing. */ }
         const persist = () => { try { localStorage.setItem(key, JSON.stringify(state)); } catch {} };
         let undo: string | undefined;
@@ -277,12 +277,12 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           const unread = (r: typeof rows[number]) => !r.read_at && !state.read.includes(String(r.id));
           const controls = document.createElement('div'); controls.className = 'sr-history-actions';
           if (visible.some(unread)) controls.append(button('Mark all as read', () => {
-            state.read = [...new Set([...state.read, ...visible.map(r => String(r.id))])].slice(-100); persist(); render();
+            void markNotificationsRead(userId, visible.map(r => String(r.id))).then(() => { visible.forEach(r => { r.read_at = new Date().toISOString(); }); state.read = []; persist(); render(); }).catch(() => feedback('Could not sync read status across devices.','warning'));
           }));
           if (visible.length) {
             const menu = document.createElement('details'), more = document.createElement('summary');
             more.textContent = '•••'; more.setAttribute('aria-label','More actions');
-            menu.append(more,button('Clear all', () => { undo = state.cleared; state.cleared = visible[0].created_at; persist(); render(); }));
+            menu.append(more,button('Clear all', () => { undo = state.cleared; void clearNotifications(userId).then(now => { state.cleared = now; visible.forEach(r => { r.read_at = now; }); persist(); render(); }).catch(() => feedback('Could not sync inbox clearing across devices.','warning')); }));
             controls.append(menu);
           }
           inbox.append(controls);
@@ -295,7 +295,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             const group = day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday' : 'Earlier';
             if (group !== previous) { const heading = document.createElement('h3'); heading.textContent = group; inbox.append(heading); previous = group; }
             const [title, detail] = row.title && row.title !== 'SpendReserve' ? [row.title, row.body || ''] : statement(row.body || row.title || '', '');
-            const mark = () => { if(unread(row)){state.read.push(String(row.id)); persist();} };
+            const mark = () => { if(unread(row)){ void markNotificationsRead(userId, [String(row.id)]).then(() => { row.read_at = new Date().toISOString(); state.read = state.read.filter(id => id !== String(row.id)); persist(); render(); }).catch(() => feedback('Could not sync read status across devices.','warning')); } };
             const item = document.createElement('article');
             const entry = button(title, () => { mark(); render(); });
             entry.className = 'sr-history-entry'; entry.dataset.unread = String(unread(row));
