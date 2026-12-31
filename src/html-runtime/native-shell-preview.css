@@ -1559,3 +1559,18 @@ html,body{min-height:100%;overscroll-behavior-y:none}
   }
   .native-shell-root .ns-header>.sd-dashboard-header.is-subpage.is-history>.row:first-child{display:flex!important}
 }
+
+
+/* N18.11: lock notification history to the mobile/tablet viewport. */
+@media (max-width:899px){
+  html,body,#native-shell,#ns-route-host,.ns-route,.ns-route .app,#sc1,#sc1 .main,#sc1 .main>main{max-width:100vw!important;min-width:0!important;overflow-x:hidden!important}
+  #ns-route-host .ns-route :is(#sc1 .main>main,#sdc1 .main>main){box-sizing:border-box!important;width:100%!important;max-width:100%!important;margin-inline:0!important;padding-inline:14px!important}
+  #sc1 #sr-inbox{box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;margin-inline:0!important;padding-inline:0!important}
+  #sc1 #sr-inbox .sr-history-actions{box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;display:flex!important;flex-wrap:wrap!important;justify-content:flex-start!important;align-items:center!important;gap:8px!important;overflow:visible!important}
+  #sc1 #sr-inbox .sr-history-segments{flex:0 1 auto!important;min-width:0!important;max-width:100%!important}
+  #sc1 #sr-inbox .sr-history-action-group{flex:0 1 auto!important;width:auto!important;min-width:0!important;max-width:100%!important;justify-content:flex-start!important;flex-wrap:nowrap!important}
+  #sc1 #sr-inbox .sr-history-segment{white-space:nowrap!important}
+  #sc1 #sr-inbox .sr-history-group{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important}
+  #sc1 #sr-inbox .sr-history-group article{min-width:0!important;box-sizing:border-box!important}
+  #ns-route-host .ns-route :is(#sc1 .main>main,#sdc1 .main>main){scrollbar-gutter:auto!important}
+}
