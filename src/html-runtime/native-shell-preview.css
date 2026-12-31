@@ -1492,3 +1492,10 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
   box-shadow: inset 0 0 0 2px var(--sd-income);
   border-radius: 8px;
 }
+
+
+/* Touch-safe controls across the persistent shell. */
+#native-shell button,#native-shell a,#native-shell [role="button"],
+#ns-route-host button,#ns-route-host a,#ns-route-host [role="button"],
+#ns-route-host summary{-webkit-tap-highlight-color:transparent;}
+#native-shell button,#native-shell a,#ns-route-host button,#ns-route-host a{touch-action:manipulation;}
