@@ -53,3 +53,9 @@ html,body{background:#f0f2f5}
 #sc1 #sr-inbox summary {list-style:none}
 #sc1 #sr-inbox details {position:relative}
 #sc1 #sr-inbox details button {position:absolute;right:0;white-space:nowrap;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+
+#sc1 #sr-inbox article {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:14px 4px}
+#sc1 #sr-inbox article .sr-history-entry {grid-column:1;grid-row:1;text-align:start;justify-self:start;overflow-wrap:anywhere}
+#sc1 #sr-inbox article small {grid-column:1;grid-row:2;overflow-wrap:anywhere}
+#sc1 #sr-inbox article time {grid-column:2;grid-row:1;font-size:.76rem;opacity:.75}
+#sc1 #sr-inbox article button:not(.sr-history-entry) {grid-column:1/-1;justify-self:start}
