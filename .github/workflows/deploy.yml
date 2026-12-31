@@ -3,6 +3,18 @@ name: Deploy SpendDesk production rollout to GitHub Pages
 # Explicit cutover only. Merging release preparation must not publish a
 # legacy/default build or accidentally enable an unready account rollout.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'manifest.webmanifest'
+      - 'pwa/**'
+      - 'index.html'
+      - 'app/index.html'
+      - 'public/sw.js'
+      - 'public/app/sw.js'
+      - 'src/main.tsx'
+      - 'src/html-runtime/production-entry.tsx'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       expected_sha:
