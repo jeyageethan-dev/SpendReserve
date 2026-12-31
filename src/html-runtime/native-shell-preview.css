@@ -118,10 +118,10 @@ html,body{background:var(--ns-bg)!important}
   position:absolute;
   left:50%;
   transform:translateX(-50%);
-  max-width:calc(100% - 104px);
+  max-width:calc(100% - 84px);
   white-space:nowrap;
-  overflow:hidden;
-  text-overflow:ellipsis;
+  overflow:visible;
+  text-overflow:clip;
   text-align:center;
   font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   font-size:15px;
@@ -1440,6 +1440,13 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
  #native-shell .ns-header .sr-bell{width:34px;min-height:42px}
  #sd5 .records-enhanced .filters button{padding-inline:1px!important;font-size:11px!important}
 }
+
+/* N18.7: subpages are intentionally quiet. Keep only brand/back/title; the
+   dashboard calendar, refresh and account controls belong to top-level pages. */
+.native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:last-child{display:none!important}
+.native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:first-child{display:flex!important;align-items:center;min-width:0;flex:1}
+.native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-title{max-width:none;overflow:visible;text-overflow:clip}
+.native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-back{margin-right:8px}
 #sdc1 [data-a="go:telegram"],#sdc1 [data-act="go:telegram"]{display:none!important}
 
 /* Unified bulk selection controls for records and lending.
@@ -1501,5 +1508,5 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 #native-shell button,#native-shell a,#ns-route-host button,#ns-route-host a{touch-action:manipulation;}
 
 .native-shell-root .sr-bell{position:relative!important;overflow:visible!important;isolation:isolate}
-.native-shell-root .sr-bell-badge{top:-5px!important;right:-5px!important;border:2px solid var(--panel)!important}
+.native-shell-root .sr-bell-badge{top:-2px!important;right:-2px!important;min-width:17px!important;height:17px!important;padding:0 4px!important;border:2px solid var(--panel)!important;background:var(--green,#326b56)!important;font-size:9px!important;line-height:13px!important}
 html,body{min-height:100%;overscroll-behavior-y:none}
