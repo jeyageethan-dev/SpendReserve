@@ -15,7 +15,7 @@ const fromBase64Url = (value: string) => {
 const corsOrigin = (() => {
   const appOrigin = Deno.env.get('APP_ORIGIN');
   if (!appOrigin) return 'https://jeyageethan-dev.github.io';
-  try { return new URL(appOrigin).origin; } catch { return ''; }
+  return 'https://jeyageethan-dev.github.io';
 })();
 
 export const corsHeaders = {
