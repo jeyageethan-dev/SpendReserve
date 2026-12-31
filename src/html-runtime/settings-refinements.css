@@ -141,3 +141,6 @@ html,body{background:#f0f2f5}
   #sc1 #sr-inbox .sr-history-segments{flex:0 0 auto!important}
   #sc1 #sr-inbox .sr-history-mark-read{padding-inline:0!important}
 }
+
+/* Telegram has been retired from the product UI. */
+#sc1 [data-a*="telegram" i],#sc1 [data-action*="telegram" i],#sc1 [data-service*="telegram" i],#sc1 [data-integration*="telegram" i],#sc1 .sd5-telegram-pop{display:none!important}
