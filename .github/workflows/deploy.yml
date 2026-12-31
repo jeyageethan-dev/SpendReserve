@@ -84,6 +84,19 @@ jobs:
             fs.writeFileSync('dist/' + route + '/dashboard-sw.js', "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));");
           }
           NODE
+      - name: Publish PWA manifest, icons and service worker
+        run: |
+          set -eu
+          mkdir -p dist/pwa
+          cp manifest.webmanifest dist/manifest.webmanifest
+          cp pwa/icon-192.png pwa/icon-512.png pwa/icon-192-maskable.png pwa/icon-512-maskable.png dist/pwa/
+          cp public/sw.js dist/sw.js
+          cp public/app/sw.js dist/app/sw.js
+          for file in dist/app/index.html dist/app/*/index.html; do
+            test -f "$file" || continue
+            sed -i 's#<link rel="manifest"[^>]*>##g' "$file"
+            sed -i 's#<head>#<head><link rel="manifest" href="/SpendReserve/manifest.webmanifest?v=1">#' "$file"
+          done
       - name: Include SpendReserve brand assets
         run: cp sr-light.png sr-dark.png sr-light-padded.png sr-dark-padded.png sr-word-light.png sr-word-dark.png dist/
       - name: Deploy to existing gh-pages branch

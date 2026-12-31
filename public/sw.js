@@ -22,10 +22,32 @@
  * activate, so an old shell can never outlive its own code.
  */
 
-const SHELL_CACHE = 'spendreserve-shell-v3';
-const ASSET_CACHE = 'spendreserve-assets-v3';
+const SHELL_CACHE = 'spendreserve-shell-v4';
+const ASSET_CACHE = 'spendreserve-assets-v4';
 const KEEP_CACHES = [SHELL_CACHE, ASSET_CACHE];
 const SHELL_URLS = ['./', './index.html'];
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data?.text?.() || '' }; }
+  const title = data.title || 'SpendReserve';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: data.body || 'You have a new SpendReserve update.',
+    icon: '/SpendReserve/pwa/icon-192.png',
+    badge: '/SpendReserve/pwa/icon-192.png',
+    tag: data.tag || `spendreserve-${data.type || 'update'}`,
+    data: { url: data.url || '/SpendReserve/app/' },
+  }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = event.notification.data?.url || '/SpendReserve/app/';
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+    const existing = clients.find((client) => 'focus' in client);
+    if (existing) { existing.navigate(target); return existing.focus(); }
+    return self.clients.openWindow(target);
+  }));
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -22,11 +22,17 @@ async function start() {
     root.textContent = 'This build is configured for the SpendDesk production site.';
     return;
   }
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      void navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
-    });
-  }
+  function registerSpendReserveWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.getRegistrations().then(async (registrations) => {
+      await Promise.all(registrations
+        .filter((registration) => /\/SpendReserve\/(?:app\/)?dashboard-sw\.js(?:$|\?)/.test(registration.active?.scriptURL || registration.installing?.scriptURL || registration.waiting?.scriptURL || ''))
+        .map((registration) => registration.unregister()));
+      await navigator.serviceWorker.register('./sw.js?v=4', { scope: './', updateViaCache: 'none' });
+    }).catch(() => {});
+  }, { once: true });
+}
   if (import.meta.env.VITE_WORKSPACE_CANDIDATE !== 'true' || here.searchParams.get('workspace') === 'legacy') {
     await mountLegacy();
     return;
