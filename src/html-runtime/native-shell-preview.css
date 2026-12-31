@@ -1535,3 +1535,27 @@ html,body{min-height:100%;overscroll-behavior-y:none}
 
 .native-shell-root .sd-dashboard-sidebar .brand>.ns-subpage-back[hidden]{display:none!important}
 .native-shell-root .sd-dashboard-sidebar .brand>.ns-subpage-back:not([hidden]){display:inline-flex!important}
+
+
+/* N18.10: settings root and all settings subpages use a quiet mobile/tablet header. */
+@media (max-width:899px){
+  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage{
+    position:relative!important;display:flex!important;justify-content:center!important;align-items:center!important;
+    min-height:52px!important;padding:0 16px!important;gap:0!important;
+  }
+  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:first-child{
+    position:absolute!important;left:12px!important;top:0!important;height:52px!important;width:40px!important;
+    display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:0!important;
+  }
+  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:first-child .logo,
+  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:first-child .sr-name{display:none!important}
+  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:last-child{display:none!important}
+  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-back{display:inline-flex!important;margin:0!important}
+  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-title{
+    position:static!important;transform:none!important;display:block!important;flex:none!important;
+    max-width:calc(100% - 96px)!important;min-width:0!important;margin:0 auto!important;
+    text-align:center!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;
+    font-size:15px!important;font-weight:650!important;
+  }
+  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage.is-history>.row:first-child{display:flex!important}
+}
