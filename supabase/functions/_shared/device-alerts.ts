@@ -8,7 +8,20 @@ export function configure(){
   webpush.setVapidDetails(Deno.env.get('WEB_PUSH_SUBJECT')||'mailto:notifications@spendreserve.app',key,secret);
   return key;
 }
-export async function send(owner:string,type:string,label:string,amount:string,tag:string){
+type Context={category?:string;source?:string;method?:string;automatic?:boolean};
+function message(type:string,label:string,amount:string,context:Context){
+  const {category,source,method,automatic}=context;
+  const detail=[source,method].filter(Boolean).join(' · ');
+  if(type==='expense'||type==='income'||type==='salary'){
+    const title=amount?amount+(type==='expense'?' spent':type==='salary'?' salary received':' received'):label;
+    return {title,body:[category,detail].filter(Boolean).join(' · ')||'Transactions',push:[title+(category&&type==='expense'?' on '+category:''),detail||'Transactions']};
+  }
+  const backup=type==='backup_success'||type==='backup_failure';
+  const title=backup?(type==='backup_success'?'Backup saved':'Backup failed'):label;
+  const body=backup?(type==='backup_failure'?'Open backup settings to review.':(automatic?'Scheduled backup':'Backup')+' saved to Google Drive.'):(amount||({test:'This device can receive SpendReserve alerts.',batch:'Open Transactions to review the new records.'} as Record<string,string>)[type]||'Open SpendReserve for details.');
+  return {title,body,push:[title,body]};
+}
+export async function send(owner:string,type:string,label:string,amount:string,tag:string,context:Context={}){
   configure();
   const {data,error}=await admin.from('web_push_subscriptions').select('*').eq('user_id',owner).eq('enabled',true);
   if(error)throw error;
@@ -17,8 +30,9 @@ export async function send(owner:string,type:string,label:string,amount:string,t
     try{
       const url=new URL(s.endpoint);
       if(url.protocol!=='https:'||url.port||url.username||url.password||!(/^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)$/.test(url.hostname)))return false;
-      const body=s.hide_amounts||!amount?label:label+' · '+amount;
-      await webpush.sendNotification({endpoint:s.endpoint,keys:{auth:s.auth,p256dh:s.p256dh}},JSON.stringify({type,body,tag}),{TTL:3600,timeout:9000});
+      const {push}=message(type,label,s.hide_amounts?'':amount,context);
+      const body=push.join(' · ');
+      await webpush.sendNotification({endpoint:s.endpoint,keys:{auth:s.auth,p256dh:s.p256dh}},JSON.stringify({type,body,tag,statement:push}),{TTL:3600,timeout:9000});
       return true;
     }catch(e){
       if([404,410].includes((e as {statusCode:number}).statusCode))await admin.from('web_push_subscriptions').delete().eq('id',s.id).eq('user_id',owner);
@@ -26,6 +40,7 @@ export async function send(owner:string,type:string,label:string,amount:string,t
     }
   }));
   const delivered=results.filter(Boolean).length;
-  if(targets.length)await admin.from('notification_logs').insert({user_id:owner,type,title:'SpendReserve',body:label,status:delivered?'sent':'failed',data:{delivered,total:targets.length}});
+  const {title,body}=message(type,label,amount,context);
+  await admin.from('notification_logs').insert({user_id:owner,type,title,body,status:delivered?'sent':'failed',data:{delivered,total:targets.length}});
   return {delivered,total:targets.length};
 }
