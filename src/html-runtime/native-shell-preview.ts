@@ -867,7 +867,6 @@ async function start() {
     });
     const backup=document.createElement('button');backup.type='button';backup.textContent='Encrypted backup';
     const restore=document.createElement('button');restore.type='button';restore.textContent='Restore preview';
-    const telegram=document.createElement('button');telegram.type='button';telegram.textContent='Telegram status';
     const alerts=document.createElement('button');alerts.type='button';alerts.textContent='Alert preview';
     const current=()=>{const w=engine.store.getState().workspace;if(stageInvalidated||!stageRemoteBase||!w)throw Error('Workspace unavailable.');return w;};
     const askBackupPassphrase=(creating:boolean, uploadToDrive=false):Promise<string|null>=>new Promise(resolve=>{
@@ -910,8 +909,7 @@ async function start() {
     backup.addEventListener('click',async()=>{if(stageInvalidated||backup.disabled)return;
       backup.disabled=true;try{if(!await confirmStageAction({title:'Export encrypted ledger backup?',message:'Includes transactions and lending records, including local drafts. Excludes receipts, phone numbers, settings and integration credentials. No Drive upload. Keep your passphrase safe.',confirmLabel:'Continue'}))return;if(stageInvalidated)return;const pass=await askBackupPassphrase(true);if(pass===null)return;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);if(stageInvalidated)return;const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='spenddesk-ledger-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);feedback('Encrypted ledger backup exported.','success');}catch{feedback('Unable to create backup safely.','error');}finally{backup.disabled=false;}});
     restore.addEventListener('click',()=>{if(stageInvalidated)return;const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.addEventListener('change',async()=>{const f=input.files?.[0];if(!f||stageInvalidated)return;if(f.size>20_000_000){notice.textContent='Backup exceeds local size limit.';return;}restore.disabled=true;try{const pass=await askBackupPassphrase(false);if(pass===null)return;const r=await previewLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),await f.text(),pass);if(stageInvalidated)return;window.alert(`Backup preview only — no restore applied\nTransactions: ${r.transactions} (+${r.transactionChanges.added}, edited ${r.transactionChanges.changed}, absent ${r.transactionChanges.missing})\nLoans: ${r.lendItems} (+${r.lendingChanges.added}, edited ${r.lendingChanges.changed}, absent ${r.lendingChanges.missing})\nCash wallet: ${r.summary['Cash wallet']}\nSalary in bank: ${r.summary['Salary in bank']}\n${r.warnings.join('\n')}`);feedback('Backup reviewed · no changes applied.');}catch{feedback('Backup rejected: passphrase, account, format or ledger validation failed.','error');}finally{restore.disabled=false;}});input.click();});
-    telegram.addEventListener('click',async()=>{if(stageInvalidated)return;telegram.disabled=true;try{const status=await readTelegramStageStatus(stageRemoteBase!.user.id);if(!stageInvalidated)notice.textContent=`Telegram: ${status} · no message sent`;}catch{if(!stageInvalidated)notice.textContent='Telegram status unavailable.';}finally{telegram.disabled=false;}});
-    alerts.addEventListener('click',()=>{try{const plan=buildAlertPreview(stageRemoteBase!.workspace,current(),stageRemoteBase!.remote?.currency||'LKR');window.alert(`Telegram preview only · ${plan.length} possible notifications\n\n${plan.slice(0,8).map(x=>x.message).join('\n\n')}${plan.length>8?'\n…more records':''}`);}catch{notice.textContent='Unable to prepare alert preview.';}});
+    alerts.addEventListener('click',()=>{try{const plan=buildAlertPreview(stageRemoteBase!.workspace,current(),stageRemoteBase!.remote?.currency||'LKR');window.alert(`Notification preview only · ${plan.length} possible notifications\n\n${plan.slice(0,8).map(x=>x.message).join('\n\n')}${plan.length>8?'\n…more records':''}`);}catch{notice.textContent='Unable to prepare notification preview.';}});
     if(workspaceSave){
       const sheetsStatus=document.createElement('button');sheetsStatus.type='button';sheetsStatus.textContent='Google Sheets status';
       const sheetsConnect=document.createElement('button');sheetsConnect.type='button';sheetsConnect.textContent='Connect Google Sheets';
@@ -1560,7 +1558,6 @@ async function start() {
       },true);
       document.addEventListener('keydown',event=>{const el=event.target as HTMLElement;if(el.closest('#ns-settings')&&el.id==='scname'&&event.key==='Enter'){stop(event);saveNativeSettingsDialog();}},true);
     }
-    if(showDiagnostics)bar.append(sheetsPreview,backup,restore,telegram,alerts);
     shell.append(bar);
     renderStageNotice();
   }
