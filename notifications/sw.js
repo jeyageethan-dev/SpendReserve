@@ -12,9 +12,9 @@ function statement(raw, kind) {
 self.addEventListener('push',event=>event.waitUntil((async()=>{
   const data=event.data?.json()||{};
   const [title, body] = Array.isArray(data.statement) && data.statement.length === 2 && data.statement.every(s=>typeof s==='string') ? data.statement : statement(String(data.body || 'New alert'), data.type);
-  await self.registration.showNotification(title,{body,data:{backup:title==='Backup failed'},icon:'/SpendReserve/sr-light-padded.png',tag:data.tag});
+  await self.registration.showNotification(title,{body,data:{backup:title==='Backup failed',url:data.url},icon:'/SpendReserve/sr-light-padded.png',tag:data.tag});
 })()));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  event.waitUntil(self.clients.openWindow('/SpendReserve/app/?route=settings&sub=' + (event.notification.data?.backup ? 'data' : 'inbox')));
+  const destination=event.notification.data?.url || (event.notification.data?.backup ? '/SpendReserve/app/?route=settings&sub=data' : '/SpendReserve/app/?route=settings&sub=inbox');\n  event.waitUntil(self.clients.openWindow(destination));
 });
