@@ -88,7 +88,31 @@ export const unsubscribeNativePush = async (userId: string) => {
 };
 
 export const listNotificationLogs = async (userId: string) => {
-  const { data, error } = await getSupabase().from('notification_logs').select('id,title,body,url,status,read_at,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(12);
+  const supabase = getSupabase();
+  const [logs, preference] = await Promise.all([
+    supabase.from('notification_logs').select('id,title,body,url,status,read_at,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(50),
+    supabase.from('notification_preferences').select('inbox_cleared_at').eq('user_id', userId).maybeSingle(),
+  ]);
+  if (logs.error) throw logs.error;
+  if (preference.error) throw preference.error;
+  return { rows: logs.data || [], clearedAt: preference.data?.inbox_cleared_at || '' };
+};
+
+export const markNotificationsRead = async (userId: string, ids?: string[]) => {
+  let query = getSupabase().from('notification_logs').update({ read_at: new Date().toISOString() }).eq('user_id', userId).is('read_at', null);
+  if (ids?.length) query = query.in('id', ids);
+  const { error } = await query;
   if (error) throw error;
-  return data || [];
+};
+
+export const clearNotifications = async (userId: string) => {
+  const now = new Date().toISOString();
+  const supabase = getSupabase();
+  const [logs, preference] = await Promise.all([
+    supabase.from('notification_logs').update({ read_at: now }).eq('user_id', userId),
+    supabase.from('notification_preferences').update({ inbox_cleared_at: now, updated_at: now }).eq('user_id', userId),
+  ]);
+  if (logs.error) throw logs.error;
+  if (preference.error) throw preference.error;
+  return now;
 };
