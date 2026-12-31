@@ -116,3 +116,11 @@ export const clearNotifications = async (userId: string) => {
   if (preference.error) throw preference.error;
   return now;
 };
+
+
+/** Send a user-scoped push event to every enabled device. Delivery failures are non-blocking. */
+export const sendNativePushAlert = async (type: 'delete' | 'expense' | 'income' | 'salary' | 'lend' | 'borrow' | 'repay', context: { category?: string; amount?: string; source?: string; method?: string; tag?: string } = {}) => {
+  const { data, error } = await getSupabase().functions.invoke('send-web-push', { body: { type, ...context } });
+  if (error) throw error;
+  return data as { delivered?: number; total?: number };
+};
