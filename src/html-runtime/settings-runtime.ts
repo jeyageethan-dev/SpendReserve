@@ -275,7 +275,10 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
         const render = () => {
           inbox.replaceChildren();
           const visible = rows.filter(r => !state.cleared || r.created_at > state.cleared);
-          const unread = (r: typeof rows[number]) => !r.read_at && !state.read.includes(String(r.id));
+          // The server read_at value is the canonical state. Local storage is
+          // only a filter preference and must never make the bell disagree
+          // with another signed-in device.
+          const unread = (r: typeof rows[number]) => !r.read_at;
           const controls = document.createElement('div'); controls.className = 'sr-history-actions';
           const unreadRows = visible.filter(unread);
           const segments = document.createElement('div'); segments.className = 'sr-history-segments';
@@ -288,10 +291,12 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           segments.append(allButton, unreadButton);
           controls.append(segments);
           const actions = document.createElement('div'); actions.className = 'sr-history-action-group';
-          const markAll = button('✓✓  Mark all read', () => {
+          const markAll = button('', () => {
             void markNotificationsRead(userId, visible.map(r => String(r.id))).then(() => { visible.forEach(r => { r.read_at = new Date().toISOString(); }); state.read = []; persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {});
           });
           markAll.className = 'sr-history-mark-read'; markAll.disabled = unreadRows.length === 0;
+          markAll.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 12.5 3 3 5-6"/><path d="m10.5 12.5 3 3 6-7"/></svg><span>Mark all read</span>';
+          markAll.setAttribute('aria-label', 'Mark all notifications as read');
           actions.append(markAll);
           const settingsButton = button('', () => bridge.restorePage('notifications'));
           settingsButton.className = 'sr-history-settings';
@@ -331,9 +336,11 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             groupContainer?.append(item);
           }
           if (visible.length) {
-            const clear = button('♜  Clear notification history', () => {
+            const clear = button('', () => {
               openSharedConfirmation(root, { title: 'Clear notification history?', message: 'This will remove all notifications from your history. Your financial records will not be affected.', confirmLabel: 'Clear all', destructive: true, onConfirm: () => { undo = state.cleared; void clearNotifications(userId).then(now => { state.cleared = now; visible.forEach(r => { r.read_at = now; }); persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {}); } });
             });
+            clear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="m7 7 .8 13h8.4L17 7"/><path d="M10 11v5M14 11v5"/></svg><span>Clear notification history</span>';
+            clear.setAttribute('aria-label', 'Clear notification history');
             clear.className = 'sr-history-clear'; inbox.append(clear);
           }
         };
