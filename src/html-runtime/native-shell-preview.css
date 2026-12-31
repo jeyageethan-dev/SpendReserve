@@ -1430,9 +1430,9 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 #sc1 .sr-device span,#sc1 #sr-inbox small{font-size:12px;color:var(--muted)}
 #sc1 #sr-inbox{padding:12px 0;overflow-wrap:anywhere}
 #sc1 #sr-inbox article{display:grid;gap:6px;padding:14px 4px}
-#final6 .sd-person-group summary[aria-checked=true] .sd-contact-avatar,#final6 .sd-person-group summary[aria-checked=mixed] .sd-contact-avatar{background:#326b56!important;font-size:0!important;color:white!important}
-#final6 .sd-person-group summary[aria-checked=true] .sd-contact-avatar:after{content:'✓';font-size:17px}
-#final6 .sd-person-group summary[aria-checked=mixed] .sd-contact-avatar:after{content:'−';font-size:17px}
+
+
+
 #native-shell .ns-header .sr-bell{color:inherit;display:inline-grid;place-items:center;padding:0;min-height:34px;width:36px;background:none;border:0;cursor:pointer}
 #native-shell .ns-header .is-subpage .sr-bell{display:none}
 @media(max-width:620px){
@@ -1462,3 +1462,16 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 }
 #ns-route-host :is(#m15,#sd5) :is(.record[aria-selected=true],.record.selected,.transaction[aria-selected=true],.transaction.selected){background:color-mix(in srgb,var(--sd-accent) 8%,var(--sd-surface-2))!important;box-shadow:inset 3px 0 0 var(--sd-accent)!important}
 #ns-route-host :is(#m15,#sd5) :is(.record[aria-selected=true],.record.selected,.transaction[aria-selected=true])::before{content:'✓';display:grid;place-items:center;position:absolute;left:10px;top:50%;width:20px;height:20px;transform:translateY(-50%);border-radius:4px;background:var(--sd-accent);color:#fff;font-size:12px;font-weight:700}
+#ns-route-host #final6 .sd-person-group summary[role=checkbox]::before {
+  content: ''; box-sizing: border-box; flex: 0 0 20px; width: 20px; height: 20px;
+  display: inline-grid; place-items: center; border: 1px solid var(--sd-ink-muted);
+  border-radius: 50%; color: white; font: 600 12px/1 var(--sd-font-sans);
+}
+#ns-route-host #final6 .sd-person-group summary[aria-checked=true]::before,
+#ns-route-host #final6 .sd-person-group summary[aria-checked=mixed]::before {
+  content: '✓'; background: var(--sd-income); border-color: var(--sd-income);
+}
+#ns-route-host #final6 .sd-person-group summary[aria-checked=mixed]::before {content: '−'}
+#ns-route-host #final6 .sd-person-group summary[aria-checked=true] {
+  outline: 2px solid var(--sd-income); outline-offset: -2px; border-radius: 8px;
+}
