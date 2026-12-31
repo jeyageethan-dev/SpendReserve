@@ -312,19 +312,19 @@ html,body{width:100%;height:100%;min-height:100dvh;margin:0!important;padding:0!
 @keyframes scforward{from{opacity:.4;transform:translateX(24%)}to{opacity:1;transform:translateX(0)}}@keyframes screverse{from{opacity:.5;transform:translateX(-12%)}to{opacity:1;transform:translateX(0)}}@keyframes scfade{from{opacity:0}to{opacity:1}}@keyframes scpop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}@media(prefers-reduced-motion:reduce){#sc1 *{animation:none!important;transition:none!important}}
 </style>  <script type="module" crossorigin src="./assets/modulepreload-polyfill-B5Qt9EMX.js"></script>
   <script type="module" crossorigin src="./assets/preload-helper-PPVm8Dsz.js"></script>
-  <script type="module" crossorigin src="./assets/shared-native-ui-VgpfkGFh.js"></script>
-  <script type="module" crossorigin src="./assets/settings-runtime-BCOnqBDt.js"></script>
+  <script type="module" crossorigin src="./assets/shared-native-ui-BIM7rEB3.js"></script>
+  <script type="module" crossorigin src="./assets/settings-runtime-B74VSxVD.js"></script>
   <script type="module" crossorigin src="./assets/stage-confirmation-B0yjEW6c.js"></script>
-  <script type="module" crossorigin src="./assets/salary-ui-Brf0hVaW.js"></script>
-  <script type="module" crossorigin src="./assets/final-native-polish-D8VkE7Y1.js"></script>
-  <script type="module" crossorigin src="./assets/dashboard-runtime-DgRD1rib.js"></script>
-  <script type="module" crossorigin src="./assets/records-runtime-BDwJFFyr.js"></script>
-  <script type="module" crossorigin src="./assets/analytics-runtime-CT9cPtwF.js"></script>
-  <script type="module" crossorigin src="./assets/lending-runtime-CUmvqmj9.js"></script>
-  <script type="module" crossorigin src="./assets/integrations-runtime-BWmnbBtY.js"></script>
-  <script type="module" crossorigin src="./assets/native-shell-preview-BnvhQN_O.js"></script>
+  <script type="module" crossorigin src="./assets/salary-ui-1v67d1O1.js"></script>
+  <script type="module" crossorigin src="./assets/final-native-polish-B961Ve5U.js"></script>
+  <script type="module" crossorigin src="./assets/dashboard-runtime-CjhmGuQI.js"></script>
+  <script type="module" crossorigin src="./assets/records-runtime-B9HdphjW.js"></script>
+  <script type="module" crossorigin src="./assets/analytics-runtime-DG_5Mmsi.js"></script>
+  <script type="module" crossorigin src="./assets/lending-runtime-RmwYPf-A.js"></script>
+  <script type="module" crossorigin src="./assets/integrations-runtime-B8G5_O_e.js"></script>
+  <script type="module" crossorigin src="./assets/native-shell-preview-Cev7H7mk.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/shared-native-ui-CHqlR10b.css">
-  <link rel="stylesheet" crossorigin href="./assets/settings-runtime-BP2eQAX7.css">
+  <link rel="stylesheet" crossorigin href="./assets/settings-runtime-CRMhzBI6.css">
   <link rel="stylesheet" crossorigin href="./assets/stage-confirmation-rsuF4szn.css">
   <link rel="stylesheet" crossorigin href="./assets/salary-ui-CCUuTPho.css">
   <link rel="stylesheet" crossorigin href="./assets/dashboard-runtime-4zyNLDKe.css">
@@ -910,7 +910,7 @@ if(page==='settings')return '<h1>Settings</h1>'+group('<button class="entry" dat
 +label('Account &amp; privacy')+group(link('Sign out','signout','logout')+link('Delete all local data','localclear','trash').replace('class="entry"','class="entry danger"'))
 ;
 if(page==='transfer')return '<h1>Import &amp; export</h1><section id="sr-transfer"><div class="sr-tabs"><button data-a="sr-export" aria-pressed="true">Export</button><button data-a="sr-import" aria-pressed="false">Import</button></div><div data-export-panel>'+group('<label class="entry">Month<select aria-label="Month" id="sr-month"></select></label><div class="entry">Format<div class="sr-tabs"><button data-a="sr-pdf" aria-pressed="true">PDF</button><button data-a="sr-xlsx" aria-pressed="false">Excel</button><button data-a="sr-csv" aria-pressed="false">CSV</button></div></div>'+fact('Records','<span id="sr-count"></span>'))+'<button class="sr-green" data-a="pdfexport">Print / Save PDF</button></div><div data-import-panel hidden>'+group(link('Excel workbook','xlsximport','file','XLSX')+link('CSV file','csvimport','upload','CSV'))+note('Review before import. Duplicate IDs are skipped. Use Backup &amp; restore for linked entries, receipts and loans.')+'</div></section>';
-if(page==='inbox')return '<h1>Notification history</h1>'+group('<div id="sr-inbox" aria-live="polite">Loading alerts…</div>')+group(link('Notification settings','go:notifications','bell'));
+if(page==='inbox')return '<h1>Notification history</h1><div id="sr-inbox" aria-live="polite">Loading alerts…</div>';
 if(page==='notifications'){
  const switches=['Push notifications','Transaction alerts','Payment reminders','Hide amounts'].map(function(t,i){return '<button class="entry" role="switch" aria-checked="false" disabled data-a="'+(i?'pushpref:'+(i-1):'pushdevice')+'"><span class="grow">'+t+'</span><span aria-hidden="true" class="sr-switch" '+(i?'data-choice="'+(i-1)+'"':'data-sr-push')+'></span></button>'});
  return '<h1>Notifications</h1>'+group(switches[0])+'<div class="note" data-push-info role="status"></div>'+label('Alert preferences')+group(switches.slice(1).join(''))+label('Devices')+group('<details open data-devices><summary class="entry">Registered devices</summary><div class="note">Checking devices…</div></details>'+link('Send test notification','pushtest','send'));
