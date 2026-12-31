@@ -1424,7 +1424,7 @@ async function start() {
         input.click();
       };
       const stop=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
-      const unavailable=(event:Event)=>{stop(event);const trigger=(event.target as HTMLElement)?.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');if(trigger)startInline('',trigger)?.finish('This action is unavailable for this workspace.','info');else feedback('This operation is not connected yet. No data was changed.','warning');};
+      const unavailable=(event:Event)=>{const target=event.target as HTMLElement|null;if(target?.closest('#sr-inbox'))return;stop(event);const trigger=target?.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');if(trigger)startInline('',trigger)?.finish('This action is unavailable for this workspace.','info');else feedback('This operation is not connected yet. No data was changed.','warning');};
       document.addEventListener('click',event=>{
         const el=event.target as HTMLElement;
         const root=el.closest('#ns-settings,#ns-integrations');
