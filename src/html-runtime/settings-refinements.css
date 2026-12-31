@@ -59,3 +59,9 @@ html,body{background:#f0f2f5}
 #sc1 #sr-inbox article small {grid-column:1;grid-row:2;overflow-wrap:anywhere}
 #sc1 #sr-inbox article time {grid-column:2;grid-row:1;font-size:.76rem;opacity:.75}
 #sc1 #sr-inbox article button:not(.sr-history-entry) {grid-column:1/-1;justify-self:start}
+
+#sc1 .sr-bell{position:relative;overflow:visible}
+#sc1 .sr-bell-badge{position:absolute;top:-5px;right:-7px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#c84b45;color:#fff;font:700 9px/16px system-ui;text-align:center;box-shadow:0 0 0 2px var(--panel)}
+#sc1 #sr-inbox{width:min(100%,640px);margin:0 auto;padding:18px 22px;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 34px rgba(20,32,27,.06)}
+#sc1 #sr-inbox .sr-history-actions{justify-content:center;min-height:34px;padding-bottom:4px}
+#sc1 #sr-inbox .sr-history-actions>button{padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-weight:650;text-align:center}
