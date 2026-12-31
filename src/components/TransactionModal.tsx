@@ -267,7 +267,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
 
     const txDate = date || defaultDate || getLocalDateString();
-    const nowTime = new Date().toTimeString().substring(0, 5);
+    const nowTime = new Date().toTimeString().substring(0, 8);
 
     triggerFeedback('success');
 
