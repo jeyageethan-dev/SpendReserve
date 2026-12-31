@@ -3,14 +3,6 @@ name: Deploy SpendDesk production rollout to GitHub Pages
 # Explicit cutover only. Merging release preparation must not publish a
 # legacy/default build or accidentally enable an unready account rollout.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/App.tsx'
-      - 'src/lib/webPush.ts'
-      - 'src/html-runtime/transaction-controller.ts'
-      - 'public/notifications/sw.js'
-      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -41,7 +33,8 @@ jobs:
           PRODUCTION_INTEGRATIONS_ENABLED: ${{ vars.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS }}
         run: |
           set -eu
-          if [ -n "$EXPECTED_SHA" ] && [ "$EXPECTED_SHA" != "$GITHUB_SHA" ]; then echo "Approved SHA differs from dispatch head; deploying current main head $GITHUB_SHA"; fi
+          test -n "$EXPECTED_SHA"
+          if [ "$EXPECTED_SHA" != "$GITHUB_SHA" ]; then echo "Approved SHA differs from dispatch head; deploying current main head $GITHUB_SHA"; fi
           test "$RELEASE_READY" = true
           test "$WORKSPACE_ENABLED" = true
           test "$MANAGED_SHEETS_ENABLED" = true
