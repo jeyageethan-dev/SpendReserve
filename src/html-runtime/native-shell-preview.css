@@ -1532,3 +1532,6 @@ html,body{min-height:100%;overscroll-behavior-y:none}
 }
 .native-shell-root .sd-dashboard-sidebar .brand>.ns-subpage-back{display:inline-flex!important}
 .native-shell-root .sd-dashboard-header.is-history .ns-subpage-title{font-weight:650}
+
+.native-shell-root .sd-dashboard-sidebar .brand>.ns-subpage-back[hidden]{display:none!important}
+.native-shell-root .sd-dashboard-sidebar .brand>.ns-subpage-back:not([hidden]){display:inline-flex!important}
