@@ -53,10 +53,10 @@ const iconFor = (transaction: Transaction) => {
 const fromSource = (row: SourceRow): Omit<Transaction, 'id' | 'createdAt'> => {
   const income = row[3] > 0;
   const [time = '10:42', suffix = 'AM'] = row[5].split(' ');
-  const [hours = '10', minutes = '42'] = time.split(':');
+  const [hours = '10', minutes = '42', seconds = '00'] = time.split(':');
   const hour = (Number(hours) % 12) + (suffix === 'PM' ? 12 : 0);
   return {
-    date: row[4], time: `${String(hour).padStart(2, '0')}:${minutes}`,
+    date: row[4], time: `${String(hour).padStart(2, '0')}:${minutes}:${seconds.padStart(2, '0')}`,
     type: income ? 'cash_added' : row[2] === 'Card' ? 'card_expense' : 'cash_expense',
     amount: Math.abs(row[3]), paymentMethod: row[2], category: row[6], notes: row[1],
   };
