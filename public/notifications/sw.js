@@ -11,10 +11,12 @@ function statement(raw, kind) {
 }
 self.addEventListener('push',event=>event.waitUntil((async()=>{
   const data=event.data?.json()||{};
-  const [title, body] = Array.isArray(data.statement) && data.statement.length === 2 && data.statement.every(s=>typeof s==='string') ? data.statement : statement(String(data.body || 'New alert'), data.type);
-  await self.registration.showNotification(title,{body,data:{backup:title==='Backup failed',url:data.url},icon:'/SpendReserve/sr-light-padded.png',tag:data.tag});
+  const parts=Array.isArray(data.statement) && data.statement.length===2 && data.statement.every(s=>typeof s==='string') ? data.statement : statement(String(data.body || 'New alert'), data.type);
+  const body=parts.filter(Boolean).join('\\n');
+  await self.registration.showNotification('SpendReserve',{body,data:{backup:data.type==='backup_failure',url:data.url},icon:'/SpendReserve/sr-light-padded.png',tag:data.tag});
 })()));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  const destination=event.notification.data?.url || (event.notification.data?.backup ? '/SpendReserve/app/?route=settings&sub=data' : '/SpendReserve/app/?route=settings&sub=inbox');\n  event.waitUntil(self.clients.openWindow(destination));
+  const destination=event.notification.data?.url || (event.notification.data?.backup ? '/SpendReserve/app/?route=settings&sub=data' : '/SpendReserve/app/?route=settings&sub=inbox');
+  event.waitUntil(self.clients.openWindow(destination));
 });
