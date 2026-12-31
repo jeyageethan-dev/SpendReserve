@@ -387,7 +387,7 @@ async function start() {
       dashboard.openAddAction(action);
     },
   });
-  const productionDelivery=productionWorkspaceBuild&&workspaceAccess==='candidate'
+  const productionDelivery=productionWorkspaceBuild
     &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true'
     &&import.meta.env.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS==='true';
   // Bind production provider requests to the stage owner's actual session,
@@ -447,14 +447,17 @@ async function start() {
   };
   // Viewing an authenticated QA workspace must not imply a disconnected
   // provider merely because a different tab holds its exclusive draft lock.
-  if (stage && !draft && stageOwner && isQAIdentity(stageOwner)) {
-    void stageClient().functions.invoke('spenddesk-qa-integrations', { body: { action: 'status' } })
-      .then(async ({ data, error }) => {
-        if (error || !data || stageInvalidated) return;
-        const verifiedHash=await snapshotHash(stageRemoteBase?.remote??null);
-        if (!stageInvalidated) projectVerifiedIntegrations(data,verifiedHash);
-      })
-      .catch(() => undefined);
+  if (stage && !draft && stageOwner) {
+    const statusRequest = productionDelivery
+      ? invokeProductionProvider('spenddesk-managed-sheets', { action: 'status' })
+      : canUseQAIntegrations(workspaceAccess)
+        ? stageClient().functions.invoke('spenddesk-qa-integrations', { body: { action: 'status' } })
+        : Promise.resolve({ data: null, error: null });
+    void statusRequest.then(async ({ data, error }) => {
+      if (error || !data || stageInvalidated) return;
+      const verifiedHash=await snapshotHash(stageRemoteBase?.remote??null);
+      if (!stageInvalidated) projectVerifiedIntegrations(data,verifiedHash);
+    }).catch(() => undefined);
   }
   const settings = await mountSettingsRuntime({
     clearDevice: async()=>{
@@ -570,7 +573,7 @@ async function start() {
       if(error||!data||stageInvalidated)throw Error('Integration request not confirmed');
       return data;
     };
-    const managedSheets=managedSheetsPilot||(productionWorkspaceBuild&&workspaceAccess==='candidate'
+    const managedSheets=managedSheetsPilot||(productionWorkspaceBuild
       &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true');
     const canUseSheets=managedSheets||canUseQAIntegrations(workspaceAccess);
     const canUseFullDelivery=productionDelivery||canUseQAIntegrations(workspaceAccess)&&!managedSheetsPilot;
