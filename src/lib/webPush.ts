@@ -110,7 +110,7 @@ export const clearNotifications = async (userId: string) => {
   const supabase = getSupabase();
   const [logs, preference] = await Promise.all([
     supabase.from('notification_logs').update({ read_at: now }).eq('user_id', userId),
-    supabase.from('notification_preferences').update({ inbox_cleared_at: now, updated_at: now }).eq('user_id', userId),
+    supabase.from('notification_preferences').upsert({ user_id: userId, inbox_cleared_at: now, updated_at: now }, { onConflict: 'user_id' }),
   ]);
   if (logs.error) throw logs.error;
   if (preference.error) throw preference.error;
