@@ -3,10 +3,6 @@ name: Deploy SpendDesk production rollout to GitHub Pages
 # Explicit cutover only. Merging release preparation must not publish a
 # legacy/default build or accidentally enable an unready account rollout.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/html-runtime/native-shell-preview.css'
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -30,7 +26,7 @@ jobs:
     steps:
       - name: Require explicit production readiness and exact commit
         env:
-          EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
           RELEASE_READY: ${{ vars.SPENDDESK_PRODUCTION_RELEASE_READY }}
           WORKSPACE_ENABLED: ${{ vars.VITE_WORKSPACE_CANDIDATE }}
           MANAGED_SHEETS_ENABLED: ${{ vars.VITE_SPENDDESK_MANAGED_SHEETS }}
