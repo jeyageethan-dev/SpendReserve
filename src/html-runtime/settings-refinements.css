@@ -144,3 +144,19 @@ html,body{background:#f0f2f5}
 
 /* Telegram has been retired from the product UI. */
 #sc1 [data-a*="telegram" i],#sc1 [data-action*="telegram" i],#sc1 [data-service*="telegram" i],#sc1 [data-integration*="telegram" i],#sc1 .sd5-telegram-pop{display:none!important}
+
+
+/* N18.12: consistent settings typography, spacing and history controls. */
+#sc1 .main>main{font-size:13px;line-height:1.45;color:var(--ink)}
+#sc1 .main>main h1,#sc1 .main>main>.heading h1{font-size:18px!important;line-height:1.3!important;font-weight:650!important;letter-spacing:-.02em!important}
+#sc1 .main>main .label{font-size:11px!important;line-height:1.35!important;letter-spacing:.02em!important;color:var(--muted)!important}
+#sc1 .main>main .entry strong{font-size:13px!important;line-height:1.35!important;font-weight:600!important}
+#sc1 .main>main .entry small{font-size:11px!important;line-height:1.35!important;color:var(--muted)!important}
+#sc1 .main>main .entry{min-height:48px;box-sizing:border-box}
+@media(max-width:899px){
+  #sc1 .main>main{padding-top:16px!important;padding-bottom:calc(108px + env(safe-area-inset-bottom,0px))!important}
+  #sc1 #sr-inbox .sr-history-settings{width:32px!important;height:32px!important;flex:0 0 32px!important}
+  #sc1 #sr-inbox .sr-history-settings svg{width:19px!important;height:19px!important;stroke-width:1.7!important}
+  #sc1 #sr-inbox .sr-history-action-group{align-items:center!important;gap:6px!important}
+  #sc1 #sr-inbox .sr-history-mark-read{font-size:12px!important;line-height:1.2!important}
+}
