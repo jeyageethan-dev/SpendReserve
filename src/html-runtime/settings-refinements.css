@@ -111,8 +111,10 @@ html,body{background:#f0f2f5}
 #sc1 #sr-inbox .sr-history-segment.is-selected{color:var(--ink);background:var(--panel);box-shadow:0 1px 3px rgba(20,32,27,.08)}
 #sc1 #sr-inbox .sr-history-action-group{display:flex;align-items:center;gap:8px}
 #sc1 #sr-inbox .sr-history-mark-read{padding:6px 2px!important;color:var(--green)!important;font-size:12px;font-weight:650;white-space:nowrap}
+#sc1 #sr-inbox .sr-history-mark-read{display:inline-flex;align-items:center;gap:6px;border:0!important;background:transparent!important;border-radius:0!important}
+#sc1 #sr-inbox .sr-history-mark-read svg{width:16px;height:16px;flex:none}
 #sc1 #sr-inbox .sr-history-mark-read:disabled{opacity:.42;cursor:not-allowed}
-#sc1 #sr-inbox .sr-history-settings{width:34px;height:34px}
+#sc1 #sr-inbox .sr-history-settings{width:30px;height:30px;border:0!important;background:transparent!important;border-radius:0!important}
 #sc1 #sr-inbox h3{display:flex;align-items:center;gap:10px;margin:20px 0 8px;font-size:12px;color:var(--green);font-weight:700;letter-spacing:.01em}
 #sc1 #sr-inbox h3:after{content:'';height:1px;flex:1;background:var(--line)}
 #sc1 #sr-inbox .sr-history-group{overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:14px}
@@ -125,4 +127,6 @@ html,body{background:#f0f2f5}
 #sc1 #sr-inbox article time{font-size:11px;color:var(--muted);opacity:.85}
 #sc1 #sr-inbox .sr-history-clear{display:flex;align-items:center;justify-content:center;width:max-content;margin:18px auto 4px;padding:7px 10px!important;color:var(--muted)!important;font-size:11px;font-weight:600}
 #sc1 #sr-inbox .sr-history-clear:hover{color:var(--danger)!important}
+#sc1 #sr-inbox .sr-history-clear{gap:7px;border:0!important;background:transparent!important}
+#sc1 #sr-inbox .sr-history-clear svg{width:15px;height:15px;flex:none}
 @media(max-width:520px){#sc1 #sr-inbox .sr-history-actions{gap:8px;align-items:center;flex-direction:row}#sc1 #sr-inbox .sr-history-segment{padding-inline:9px}#sc1 #sr-inbox .sr-history-mark-read{font-size:11px}#sc1 #sr-inbox .sr-history-group article{padding-inline:13px}}
