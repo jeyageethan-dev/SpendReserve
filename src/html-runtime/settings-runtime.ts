@@ -278,12 +278,12 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           const unread = (r: typeof rows[number]) => !r.read_at && !state.read.includes(String(r.id));
           const controls = document.createElement('div'); controls.className = 'sr-history-actions';
           if (visible.some(unread)) controls.append(button('Mark all as read', () => {
-            void markNotificationsRead(userId, visible.map(r => String(r.id))).then(() => { visible.forEach(r => { r.read_at = new Date().toISOString(); }); state.read = []; persist(); render(); }).catch(() => {});
+            void markNotificationsRead(userId, visible.map(r => String(r.id))).then(() => { visible.forEach(r => { r.read_at = new Date().toISOString(); }); state.read = []; persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {});
           }));
           if (visible.length) {
             const menu = document.createElement('details'), more = document.createElement('summary');
             more.textContent = '•••'; more.setAttribute('aria-label','More actions');
-            menu.append(more,button('Clear all', () => { undo = state.cleared; void clearNotifications(userId).then(now => { state.cleared = now; visible.forEach(r => { r.read_at = now; }); persist(); render(); }).catch(() => {}); }));
+            menu.append(more,button('Clear all', () => { undo = state.cleared; void clearNotifications(userId).then(now => { state.cleared = now; visible.forEach(r => { r.read_at = now; }); persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {}); }));
             controls.append(menu);
           }
           inbox.append(controls);
@@ -296,7 +296,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             const group = day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday' : 'Earlier';
             if (group !== previous) { const heading = document.createElement('h3'); heading.textContent = group; inbox.append(heading); previous = group; }
             const [title, detail] = row.title && row.title !== 'SpendReserve' ? [row.title, row.body || ''] : statement(row.body || row.title || '', '');
-            const mark = () => { if(unread(row)){ void markNotificationsRead(userId, [String(row.id)]).then(() => { row.read_at = new Date().toISOString(); state.read = state.read.filter(id => id !== String(row.id)); persist(); render(); }).catch(() => {}); } };
+            const mark = () => { if(unread(row)){ void markNotificationsRead(userId, [String(row.id)]).then(() => { row.read_at = new Date().toISOString(); state.read = state.read.filter(id => id !== String(row.id)); persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {}); } };
             const item = document.createElement('article');
             const entry = button(title, () => { mark(); render(); });
             entry.className = 'sr-history-entry'; entry.dataset.unread = String(unread(row));
