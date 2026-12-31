@@ -392,7 +392,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     let cancelled = false;
     void Promise.all([getNativePushStatus(), listNotificationLogs(user.id)])
       .then(([status, logs]) => {
-        if (!cancelled) { setNativePushStatus(status); setNotificationLogs(logs as typeof notificationLogs); }
+        if (!cancelled) { setNativePushStatus(status); setNotificationLogs(logs.rows as typeof notificationLogs); }
       })
       .catch(() => { if (!cancelled) setNativePushStatus(null); });
     return () => { cancelled = true; };
