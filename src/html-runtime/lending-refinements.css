@@ -150,7 +150,7 @@ html body .sd-saved-people>button{flex:none!important;min-height:40px!important;
   text-align:left!important;
 }
 
-/* SpendReserve bulk selection refinement: square checkbox treatment across lending. */
-#final6 .sd-lending-selection-circle{border-radius:4px!important;border-width:1.5px!important;background:var(--panel)!important;color:var(--onaccent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--muted) 16%,transparent);transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease}
+/* SpendReserve bulk selection refinement: circular tick treatment across lending. */
+#final6 .sd-lending-selection-circle{border-radius:50%!important;border-width:1.5px!important;background:transparent!important;color:var(--onaccent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--muted) 16%,transparent);transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease}
 #final6 .sd-lending-selection-circle.checked{background:var(--accent)!important;border-color:var(--accent)!important;box-shadow:none}
 #final6 .sd-lending-selected{background:color-mix(in srgb,var(--accent) 8%,var(--panel))!important;box-shadow:inset 3px 0 0 var(--accent)}
