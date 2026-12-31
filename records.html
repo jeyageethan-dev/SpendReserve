@@ -104,7 +104,7 @@ let today='2026-11-15',periodLabel=()=>customStart?fmt(customStart)+(customEnd&&
 let runtimePeriodRange; const periodRange=p=>runtimePeriodRange?.(p) ?? (p==='All'?['','']:p==='Today'?[today,today]:p==='Yesterday'?['2026-11-14','2026-11-14']:p==='Week'?['2026-11-09',today]:['2026-11-01','2026-11-30']);
 const active=()=>pay!=='All'||type!=='All'||cat!=='All';
 const base=()=>data.filter(x=>(!start||(x[4]>=start&&x[4]<=(end||start)))&&(pay==='All'||pay===x[2])&&(type==='All'||(type==='Income'?x[3]>0:x[3]<0))&&(cat==='All'||cat===x[6]));
-const stamp=x=>{let [h,m]=x[5].split(' ')[0].split(':').map(Number);return x[4]+' '+String(h%12+(x[5].endsWith('PM')?12:0)).padStart(2,'0')+':'+String(m).padStart(2,'0')};
+const stamp=x=>{const parts=x[5].split(' '),clock=parts[0].split(':').map(Number),h=clock[0]||0,m=clock[1]||0,s=clock[2]||0,pm=parts[1]==='PM';const h24=pm?(h%12)+12:(h%12);return x[4]+' '+String(h24).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')};
 const rows=()=>base().filter(x=>[...x.slice(1,7),fmt(x[4]),num(x[3])].join(' ').toLowerCase().includes(q.trim().toLowerCase())).sort((a,b)=>sort==='Newest first'?stamp(b).localeCompare(stamp(a)):sort==='Oldest first'?stamp(a).localeCompare(stamp(b)):sort==='Highest amount'?Math.abs(b[3])-Math.abs(a[3]):Math.abs(a[3])-Math.abs(b[3]));
 const selectedRows=()=>rows().filter(x=>chosen.has(x[0]));
 const totals=a=>[a.reduce((s,x)=>s+Math.max(0,Math.round(x[3]*100)),0)/100,a.reduce((s,x)=>s+Math.max(0,-Math.round(x[3]*100)),0)/100];
