@@ -1,6 +1,9 @@
 import { getStoredSupabaseConfig, getSupabase } from './supabase';
 
-export const isGoogleDriveBackupEnabled = () => import.meta.env.VITE_ENABLE_GOOGLE_DRIVE_BACKUP === 'true';
+// The Drive functions are deployed for the production app. Keep an explicit
+// opt-out for staged builds, but do not silently disable the integration when
+// the production env var is omitted.
+export const isGoogleDriveBackupEnabled = () => import.meta.env.VITE_ENABLE_GOOGLE_DRIVE_BACKUP !== 'false';
 
 const invoke = async <T>(functionName: 'google-drive-backups' | 'google-drive-backup-oauth', action: string, payload: Record<string, unknown> = {}): Promise<T> => {
   if (!isGoogleDriveBackupEnabled()) throw new Error('Google Drive Backup is not enabled yet.');
@@ -17,9 +20,12 @@ export interface DriveBackupStatus { connected: boolean; status: string; schedul
 export interface DriveBackupRecord { id: string; createdAt: string; sizeBytes: number; formatVersion: number; workspaceSchemaVersion: number; kind: string; }
 export const getDriveBackupStatus = () => invoke<DriveBackupStatus>('google-drive-backups', 'status');
 export const startDriveBackupConnection = async () => {
-  const { authorizationUrl } = await invoke<{ authorizationUrl: string }>('google-drive-backup-oauth', 'start');
-  if (!/^https:\/\/accounts\.google\.com\//.test(authorizationUrl)) throw new Error('Google authorization could not be started.');
+  const result = await invoke<{ authorizationUrl?: string; connected?: boolean; reusedGoogleLogin?: boolean }>('google-drive-backup-oauth', 'start');
+  if (result.connected) return result;
+  const authorizationUrl = result.authorizationUrl;
+  if (!authorizationUrl || !/^https:\/\/accounts\.google\.com\//.test(authorizationUrl)) throw new Error('Google authorization could not be started.');
   window.location.assign(authorizationUrl);
+  return result;
 };
 export const disconnectDriveBackup = () => invoke<{ disconnected: boolean }>('google-drive-backup-oauth', 'disconnect');
 export const configureDriveBackupSchedule = (schedule: { cadence: 'manual' | 'daily' | 'weekly' | 'monthly'; timezone: string; localTime?: string; weekday?: number; monthday?: number }) => invoke('google-drive-backups', 'schedule', schedule);
