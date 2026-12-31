@@ -70,3 +70,25 @@ html,body{background:#f0f2f5}
 #sc1 #sr-inbox .sr-history-action-group>button{padding:8px 13px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-weight:650;text-align:center;white-space:nowrap}
 #sc1 #sr-inbox .sr-history-action-group>button:last-child{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 36%,var(--line));background:color-mix(in srgb,var(--danger) 5%,var(--panel))}
 @media (max-width:520px){#sc1 #sr-inbox .sr-history-actions{align-items:flex-start;flex-direction:column;gap:10px}#sc1 #sr-inbox .sr-history-action-group{width:100%;justify-content:flex-start;flex-wrap:wrap}}
+
+
+/* Stable clear-data sheet: centered on desktop, bottom sheet only on narrow touch layouts. */
+#sc1 .sd-clear-data-overlay{
+  position:fixed!important;inset:0!important;z-index:1000!important;display:flex!important;
+  align-items:center!important;justify-content:center!important;padding:20px!important;
+  overflow:auto!important;overscroll-behavior:contain!important;isolation:isolate;
+}
+#sc1 .sd-clear-data-overlay .dialog{
+  width:min(520px,calc(100vw - 40px))!important;max-width:520px!important;max-height:min(82dvh,680px)!important;
+  margin:0!important;border-radius:16px!important;overflow:auto!important;
+  transform:translate3d(0,0,0);backface-visibility:hidden;contain:layout paint;
+}
+@media (max-width:620px){
+  #sc1 .sd-clear-data-overlay{align-items:flex-end!important;padding:0!important;}
+  #sc1 .sd-clear-data-overlay .dialog{width:100%!important;max-width:none!important;max-height:min(84dvh,680px)!important;border-radius:18px 18px 0 0!important;}
+}
+
+/* Android/WebKit should not paint a blue touch selection flash on app controls. */
+#native-shell button,#native-shell a,#native-shell [role="button"],
+#ns-route-host button,#ns-route-host a,#ns-route-host [role="button"],
+#sc1 button,#sc1 a,#sc1 summary{-webkit-tap-highlight-color:transparent;}
