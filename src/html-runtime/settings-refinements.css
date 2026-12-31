@@ -130,3 +130,14 @@ html,body{background:#f0f2f5}
 #sc1 #sr-inbox .sr-history-clear{gap:7px;border:0!important;background:transparent!important}
 #sc1 #sr-inbox .sr-history-clear svg{width:15px;height:15px;flex:none}
 @media(max-width:520px){#sc1 #sr-inbox .sr-history-actions{gap:8px;align-items:center;flex-direction:row}#sc1 #sr-inbox .sr-history-segment{padding-inline:9px}#sc1 #sr-inbox .sr-history-mark-read{font-size:11px}#sc1 #sr-inbox .sr-history-group article{padding-inline:13px}}
+
+
+/* N18.9 notification history polish: visible settings control and compact mobile toolbar */
+#sc1 #sr-inbox .sr-history-settings{width:34px!important;height:34px!important;display:grid!important;place-items:center!important;padding:0!important;flex:0 0 34px!important}
+#sc1 #sr-inbox .sr-history-settings svg{width:21px!important;height:21px!important;stroke-width:1.8!important}
+@media(max-width:520px){
+  #sc1 #sr-inbox .sr-history-actions{justify-content:flex-start!important;gap:10px!important}
+  #sc1 #sr-inbox .sr-history-action-group{justify-content:flex-start!important;flex:0 0 auto!important;gap:8px!important}
+  #sc1 #sr-inbox .sr-history-segments{flex:0 0 auto!important}
+  #sc1 #sr-inbox .sr-history-mark-read{padding-inline:0!important}
+}
