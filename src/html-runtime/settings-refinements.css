@@ -44,3 +44,12 @@ html,body{background:#f0f2f5}
 #sc1 .sd-privacy-note{margin-top:8px}
 #sc1 .sd-clear-data-overlay .dialog{padding:20px!important}
 #sc1 .sd-clear-points{margin:10px 0 18px;padding-left:19px;color:var(--muted);font-size:12px;line-height:1.55}
+
+#sc1 .sr-history-actions {display:flex;align-items:center;justify-content:flex-end;gap:12px}
+#sc1 #sr-inbox button,#sc1 #sr-inbox summary {font:inherit;color:var(--green);background:transparent;border:0;cursor:pointer;padding:6px;text-align:start}
+#sc1 #sr-inbox .sr-history-entry {color:inherit;font-weight:650;padding:0}
+#sc1 #sr-inbox .sr-history-entry[data-unread=true]::before {content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-inline-end:8px}
+#sc1 #sr-inbox h3 {font-size:13px;color:var(--muted);margin:16px 0 2px}
+#sc1 #sr-inbox summary {list-style:none}
+#sc1 #sr-inbox details {position:relative}
+#sc1 #sr-inbox details button {position:absolute;right:0;white-space:nowrap;background:var(--panel);border:1px solid var(--line);border-radius:8px}
