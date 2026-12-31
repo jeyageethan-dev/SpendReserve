@@ -104,6 +104,7 @@ import {
   flushPendingTelegramAlerts 
 } from './lib/telegramAlert';
 import { createTelegramLink, getTelegramLinkStatus, TelegramLinkStatus } from './lib/telegramConnect';
+import { sendNativePushAlert } from './lib/webPush';
 import { CloudWorkspace, fetchCloudWorkspace, saveCloudWorkspace, subscribeToCloudWorkspace, unsubscribeFromCloudWorkspace } from './lib/cloudWorkspace';
 import { AuthProgressOverlay } from './components/AuthProgressOverlay';
 import {
@@ -1650,6 +1651,10 @@ export default function App() {
     }
     showNotification(`Deleted ${deletedTxs.length} transaction${deletedTxs.length === 1 ? '' : 's'}.`, 'success');
     dispatchTransactionDeletedTelegram(deletedTxs, updated);
+    void sendNativePushAlert('delete', {
+      category: `${deletedTxs.length} transaction${deletedTxs.length === 1 ? '' : 's'} deleted from your records.`,
+      tag: `delete-${uniqueIds.join('-')}`,
+    }).catch((error) => console.warn('Web push delete alert unavailable:', error));
   };
 
   // Unified Single Sign-In with Google via Supabase OAuth: Single redirect to Gmail account chooser.
