@@ -1424,11 +1424,11 @@ async function start() {
         input.click();
       };
       const stop=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
-      const unavailable=(event:Event)=>{const target=event.target as HTMLElement|null;if(target?.closest('#sr-inbox'))return;stop(event);const trigger=target?.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');if(trigger)startInline('',trigger)?.finish('This action is unavailable for this workspace.','info');else feedback('This operation is not connected yet. No data was changed.','warning');};
+      const unavailable=(event:Event)=>{const target=event.target as HTMLElement|null;if(target?.closest('#sr-inbox,.sr-history-clear,.sr-history-mark-read,.sr-history-settings'))return;stop(event);const trigger=target?.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');if(trigger)startInline('',trigger)?.finish('This action is unavailable for this workspace.','info');else feedback('This operation is not connected yet. No data was changed.','warning');};
       document.addEventListener('click',event=>{
         const el=event.target as HTMLElement;
         const root=el.closest('#ns-settings,#ns-integrations');
-        if(!root||!workspaceSave||el.closest('#sr-inbox'))return;
+        if(!root||!workspaceSave||el.closest('#sr-inbox,.sr-history-clear,.sr-history-mark-read,.sr-history-settings'))return;
         const b=el.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');
         if(!b)return;
         if(b.closest('[data-page],[data-pop]'))return;
@@ -1629,9 +1629,10 @@ async function start() {
     const root = roots[route];
     const hasBack = Boolean(root.querySelector('.main > header .back'));
     if (!hasBack) {
-      // The root Settings page is a top-level destination, not a subpage.
-      // Only source-owned nested pages are allowed to request the shared Back
-      // control, so a main Settings visit keeps the normal command header.
+      // Settings owns a single contextual header at every depth. The root
+      // destination gets the same centered title and default Back affordance
+      // as its nested pages; integrations keeps its existing entry behaviour.
+      if (route === 'settings') return 'Settings';
       if (route === 'integrations' && integrationsFromSettings) return 'Integrations';
       return null;
     }
