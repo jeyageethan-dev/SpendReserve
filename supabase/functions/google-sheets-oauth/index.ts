@@ -90,6 +90,24 @@ Deno.serve(async (request) => {
         `select status, connected_at, updated_at, granted_scopes from private.google_sheets_connections where user_id = ${user.id} limit 1`;
       return result.rows[0];
     }).catch(() => undefined);
+    // Google sign-in requests the Sheets and Drive scopes up front. If the
+    // authenticated user already has that offline token, materialize the
+    // secure Sheets connection without forcing a second OAuth chooser.
+    if (!data) {
+      const providerToken = await db.from('google_refresh_tokens').select('refresh_token').eq('user_id', user.id).maybeSingle();
+      if (typeof providerToken.data?.refresh_token === 'string' && providerToken.data.refresh_token.trim()) {
+        try {
+          const encrypted = await encryptSecret(providerToken.data.refresh_token.trim(), config.tokenKey);
+          await withSecureDatabase(config, async (database) => {
+            await database.queryObject`
+              insert into private.google_sheets_connections (user_id, refresh_token_ciphertext, refresh_token_iv, encryption_key_version, granted_scopes, status, connected_at, updated_at, revoked_at)
+              values (${user.id}, ${encrypted.ciphertext}, ${encrypted.iv}, 1, ${scopes}, 'connected', now(), now(), null)
+              on conflict (user_id) do update set refresh_token_ciphertext = excluded.refresh_token_ciphertext, refresh_token_iv = excluded.refresh_token_iv, encryption_key_version = 1, granted_scopes = excluded.granted_scopes, status = 'connected', updated_at = now(), revoked_at = null`;
+          });
+          return json({ connected: true, status: 'connected', connectedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), grantedScopes: scopes, reusedGoogleLogin: true });
+        } catch { /* fall through to disconnected status */ }
+      }
+    }
     return json({ connected: data?.status === 'connected', status: data?.status || 'disconnected', connectedAt: data?.connected_at || null, updatedAt: data?.updated_at || null, grantedScopes: data?.granted_scopes || [] });
   }
   if (payload.action === 'disconnect') {
