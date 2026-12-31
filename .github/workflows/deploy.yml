@@ -33,7 +33,8 @@ jobs:
           PRODUCTION_INTEGRATIONS_ENABLED: ${{ vars.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS }}
         run: |
           set -eu
-          test -n "$EXPECTED_SHA"\n          if [ "$EXPECTED_SHA" != "$GITHUB_SHA" ]; then echo "Approved SHA differs from dispatch head; deploying current main head $GITHUB_SHA"; fi
+          test -n "$EXPECTED_SHA"
+          if [ "$EXPECTED_SHA" != "$GITHUB_SHA" ]; then echo "Approved SHA differs from dispatch head; deploying current main head $GITHUB_SHA"; fi
           test "$RELEASE_READY" = true
           test "$WORKSPACE_ENABLED" = true
           test "$MANAGED_SHEETS_ENABLED" = true
