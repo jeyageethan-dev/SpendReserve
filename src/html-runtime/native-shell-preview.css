@@ -1443,10 +1443,11 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 
 /* N18.7: subpages are intentionally quiet. Keep only brand/back/title; the
    dashboard calendar, refresh and account controls belong to top-level pages. */
-.native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:last-child{display:none!important}
-.native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:first-child{display:flex!important;align-items:center;min-width:0;flex:1}
+.native-shell-root .ns-header>.sd-dashboard-header.is-subpage:not(.is-history)>.row:last-child{display:none!important}
+.native-shell-root .ns-header>.sd-dashboard-header.is-history>.row:last-child{display:flex!important;align-items:center!important;gap:8px!important}
 .native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-title{max-width:none;overflow:visible;text-overflow:clip}
 .native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-back{margin-right:8px}
+.native-shell-root .ns-header>.sd-dashboard-header.is-history .ns-subpage-back{display:none!important}
 #sdc1 [data-a="go:telegram"],#sdc1 [data-act="go:telegram"]{display:none!important}
 
 /* Unified bulk selection controls for records and lending.
@@ -1508,5 +1509,26 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 #native-shell button,#native-shell a,#ns-route-host button,#ns-route-host a{touch-action:manipulation;}
 
 .native-shell-root .sr-bell{position:relative!important;overflow:visible!important;isolation:isolate}
-.native-shell-root .sr-bell-badge{top:-2px!important;right:-2px!important;min-width:17px!important;height:17px!important;padding:0 4px!important;border:2px solid var(--panel)!important;background:var(--green,#326b56)!important;font-size:9px!important;line-height:13px!important}
+.native-shell-root .sr-bell-badge{
+  position:absolute!important;top:5px!important;right:4px!important;width:7px!important;min-width:7px!important;height:7px!important;
+  padding:0!important;border:2px solid var(--panel)!important;border-radius:50%!important;
+  background:var(--green,#326b56)!important;font-size:0!important;line-height:0!important;
+  box-sizing:content-box!important
+}
+.native-shell-root .sr-bell-badge[hidden]{display:none!important}
 html,body{min-height:100%;overscroll-behavior-y:none}
+
+/* N18.8 header cleanup: desktop keeps one persistent sidebar brand; contextual
+   settings pages use the sidebar Back + brand, while history retains the normal
+   command header. */
+@media(min-width:900px){
+  .native-shell-root .sd-dashboard-header>.row:first-child{display:none!important}
+  .native-shell-root .sd-dashboard-header.is-subpage:not(.is-history)>.row:last-child{display:none!important}
+  .native-shell-root .sd-dashboard-header.is-history>.row:last-child{display:flex!important}
+}
+@media(max-width:899px){
+  .native-shell-root .sd-dashboard-header.is-subpage:not(.is-history)>.row:first-child{display:flex!important;align-items:center!important;min-width:0!important;flex:1!important}
+  .native-shell-root .sd-dashboard-header.is-history>.row:last-child{display:flex!important;align-items:center!important}
+}
+.native-shell-root .sd-dashboard-sidebar .brand>.ns-subpage-back{display:inline-flex!important}
+.native-shell-root .sd-dashboard-header.is-history .ns-subpage-title{font-weight:650}
