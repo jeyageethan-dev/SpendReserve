@@ -32,6 +32,16 @@ Deno.serve(async (request) => {
   if (payload.action === 'status') { const { data } = await secure.from('google_drive_backup_connections').select('status, connected_at').eq('user_id', user.id).maybeSingle(); return json({ connected: data?.status === 'connected', status: data?.status || 'disconnected', connectedAt: data?.connected_at || null }); }
   if (payload.action === 'disconnect') { await secure.from('google_drive_backup_connections').delete().eq('user_id', user.id); return json({ disconnected: true }); }
   if (payload.action !== 'start') return json({ error: 'invalid_action' }, 400);
+  // Reuse the refresh token captured during the user's Google sign-in whenever
+  // it is available. Sheets and Drive are the same Google account in this app;
+  // a second Drive chooser is unnecessary and was the source of the generic
+  // "connection unavailable" experience for new accounts.
+  const { data: googleToken } = await db.from('google_refresh_tokens').select('refresh_token').eq('user_id', user.id).maybeSingle();
+  if (typeof googleToken?.refresh_token === 'string' && googleToken.refresh_token.trim()) {
+    const encrypted = await encryptSecret(googleToken.refresh_token.trim(), settings.tokenKey);
+    const { error: reuseError } = await secure.from('google_drive_backup_connections').upsert({ user_id: user.id, refresh_token_ciphertext: encrypted.ciphertext, refresh_token_iv: encrypted.iv, encryption_key_version: 1, status: 'connected', updated_at: new Date().toISOString(), revoked_at: null });
+    if (!reuseError) return json({ connected: true, reusedGoogleLogin: true });
+  }
   const state = randomUrlToken(); const verifier = randomUrlToken(48); const encrypted = await encryptSecret(verifier, settings.tokenKey);
   await secure.from('google_drive_backup_oauth_states').delete().eq('user_id', user.id).lt('expires_at', new Date().toISOString());
   const { error } = await secure.from('google_drive_backup_oauth_states').insert({ user_id: user.id, state_hash: await sha256(state), pkce_verifier_ciphertext: encrypted.ciphertext, pkce_verifier_iv: encrypted.iv, expires_at: new Date(Date.now() + 600000).toISOString() });
