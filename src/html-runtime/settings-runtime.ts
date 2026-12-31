@@ -250,14 +250,66 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       inbox.dataset.ready='yes';
       void listNotificationLogs(userId).then(rows=>{
         if(!inbox.isConnected||abort.signal.aborted||userId!==engine.store.getState().identity.userId)return;
-        inbox.replaceChildren();
-        if(!rows.length)inbox.textContent='No notifications yet';
-        for(const row of rows){
-          const item=document.createElement('article'),title=document.createElement('strong'),body=document.createElement('div'),date=document.createElement('small');
-          title.textContent=row.title||'SpendReserve';body.textContent=row.body;
-          date.textContent=new Date(row.created_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
-          item.append(title,body,date);inbox.append(item);
+        const key = 'sr-notifications:' + userId;
+        let state: { read: string[]; cleared: string } = {read: [], cleared: ''};
+        try {
+          const saved = JSON.parse(localStorage.getItem(key) || '{}');
+          if (Array.isArray(saved.read) && typeof saved.cleared === 'string') state = saved;
+        } catch { /* Storage may be unavailable in private browsing. */ }
+        const persist = () => { try { localStorage.setItem(key, JSON.stringify(state)); } catch {} };
+        let undo: string | undefined;
+        const button = (label: string, act: () => void) => {
+          const el = document.createElement('button'); el.type = 'button'; el.textContent = label;
+          el.addEventListener('click', act); return el;
+        };
+        function statement(raw: string, kind: string): string[] {
+  const pieces = raw.split(' · ');
+  const amount = pieces[1] || '';
+  if (kind === 'backup_failure' || /backup failed|backup needs attention/i.test(raw)) return ['Backup failed', 'Google Drive · Tap to retry'];
+  if (kind === 'backup_success' || /backup completed|backup saved/i.test(raw)) return ['Backup saved', 'Google Drive'];
+  if (kind === 'expense' || pieces[0] === 'Expense recorded') return [amount ? amount + ' spent' : 'Expense recorded', 'Transactions'];
+  if (kind === 'income' || pieces[0] === 'Income received') return [amount ? amount + ' received' : 'Income received', 'Transactions'];
+  return [pieces[0] || 'SpendReserve', amount || 'SpendReserve'];
         }
+        const render = () => {
+          inbox.replaceChildren();
+          const visible = rows.filter(r => !state.cleared || r.created_at > state.cleared);
+          const unread = (r: typeof rows[number]) => !r.read_at && !state.read.includes(String(r.id));
+          const controls = document.createElement('div'); controls.className = 'sr-history-actions';
+          if (visible.some(unread)) controls.append(button('Mark all as read', () => {
+            state.read = [...new Set([...state.read, ...visible.map(r => String(r.id))])].slice(-100); persist(); render();
+          }));
+          if (visible.length) {
+            const menu = document.createElement('details'), more = document.createElement('summary');
+            more.textContent = '•••'; more.setAttribute('aria-label','More actions');
+            menu.append(more,button('Clear all', () => { undo = state.cleared; state.cleared = visible[0].created_at; persist(); render(); }));
+            controls.append(menu);
+          }
+          inbox.append(controls);
+          if (!visible.length) inbox.append('No notifications yet');
+          if (undo !== undefined) inbox.append(button('Undo clear', () => { state.cleared = undo!; undo = undefined; persist(); render(); }));
+          const today = new Date(), yesterday = new Date(); yesterday.setDate(today.getDate()-1);
+          let previous = '';
+          for (const row of visible) {
+            const date = new Date(row.created_at), day = date.toDateString();
+            const group = day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday' : 'Earlier';
+            if (group !== previous) { const heading = document.createElement('h3'); heading.textContent = group; inbox.append(heading); previous = group; }
+            const [title, detail] = statement(row.body || row.title || '', '');
+            const mark = () => { if(unread(row)){state.read.push(String(row.id)); persist();} };
+            const item = document.createElement('article');
+            const entry = button(title, () => { mark(); render(); });
+            entry.className = 'sr-history-entry'; entry.dataset.unread = String(unread(row));
+            entry.setAttribute('aria-label', (unread(row) ? 'Unread. ' : 'Read. ') + title);
+            const caption = document.createElement('small');
+            caption.textContent = detail + ' · ' + date.toLocaleString([],group === 'Earlier' ? {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'} : {hour:'numeric',minute:'2-digit'});
+            item.append(entry,caption);
+            if (title === 'Backup failed') item.append(button('Retry backup', () => {
+              mark(); bridge.restorePage('data');
+            }));
+            inbox.append(item);
+          }
+        };
+        render();
       }).catch(()=>{inbox.textContent='Unable to load notifications. Reopen to retry.'});
     }
     void syncNativePushCard();
