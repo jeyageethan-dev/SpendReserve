@@ -32,7 +32,7 @@ export async function send(owner:string,type:string,label:string,amount:string,t
       if(url.protocol!=='https:'||url.port||url.username||url.password||!(/^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)$/.test(url.hostname)))return false;
       const {push}=message(type,label,s.hide_amounts?'':amount,context);
       const body=push.join(' · ');
-      await webpush.sendNotification({endpoint:s.endpoint,keys:{auth:s.auth,p256dh:s.p256dh}},JSON.stringify({type,body,tag,statement:push}),{TTL:3600,timeout:9000});
+      await webpush.sendNotification({endpoint:s.endpoint,keys:{auth:s.auth,p256dh:s.p256dh}},JSON.stringify({type,body,tag,statement:push,url:type.startsWith('backup')?'/SpendReserve/app/?route=settings&sub=data':'/SpendReserve/app/?route=records'}),{TTL:3600,timeout:9000});
       return true;
     }catch(e){
       if([404,410].includes((e as {statusCode:number}).statusCode))await admin.from('web_push_subscriptions').delete().eq('id',s.id).eq('user_id',owner);
