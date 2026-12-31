@@ -258,7 +258,6 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           if (Array.isArray(saved.read) && typeof saved.cleared === 'string' && !state.cleared) state = { ...state, ...saved, filter: saved.filter === 'unread' ? 'unread' : 'all' };
         } catch { /* Storage may be unavailable in private browsing. */ }
         const persist = () => { try { localStorage.setItem(key, JSON.stringify(state)); } catch {} };
-        let undo: string | undefined;
         const button = (label: string, act: () => void) => {
           const el = document.createElement('button'); el.type = 'button'; el.textContent = label;
           el.addEventListener('click', act); return el;
@@ -319,7 +318,6 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             empty.innerHTML = `<span class="sr-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8"/><path d="M10 20q2 2 4 0"/></svg></span><strong>${state.filter === 'unread' ? 'All caught up' : 'No notifications yet'}</strong><p>${state.filter === 'unread' ? 'You have read all notifications.' : 'When you receive alerts, they will appear here.'}</p>`;
             inbox.append(empty);
           }
-          if (undo !== undefined) inbox.append(button('Undo clear', () => { state.cleared = undo!; undo = undefined; persist(); render(); }));
           const today = new Date(), yesterday = new Date(); yesterday.setDate(today.getDate()-1);
           let previous = '';
           let groupContainer: HTMLElement | null = null;
@@ -347,7 +345,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           }
           if (visible.length) {
             const clear = button('', () => {
-              openSharedConfirmation(root, { title: 'Clear notification history?', message: 'This will remove all notifications from your history. Your financial records will not be affected.', confirmLabel: 'Clear all', destructive: true, onConfirm: () => { undo = state.cleared; void clearNotifications(userId).then(now => { state.cleared = now; visible.forEach(r => { r.read_at = now; }); persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {}); } });
+              openSharedConfirmation(root, { title: 'Clear notification history?', message: 'This will remove all notifications from your history. Your financial records will not be affected.', confirmLabel: 'Clear all', destructive: true, onConfirm: () => { void clearNotifications(userId).then(now => { state.cleared = now; visible.forEach(r => { r.read_at = now; }); persist(); window.dispatchEvent(new CustomEvent("spendreserve:notifications-changed")); render(); }).catch(() => {}); } });
             });
             clear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="m7 7 .8 13h8.4L17 7"/><path d="M10 11v5M14 11v5"/></svg><span>Clear notification history</span>';
             clear.setAttribute('aria-label', 'Clear notification history');
