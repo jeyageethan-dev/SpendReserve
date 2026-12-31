@@ -7,6 +7,7 @@ function statement(raw, kind) {
   if (kind === 'backup_success' || /backup completed|backup saved/i.test(raw)) return ['Backup saved', 'Google Drive'];
   if (kind === 'expense' || pieces[0] === 'Expense recorded') return [amount ? amount + ' spent' : 'Expense recorded', 'Transactions'];
   if (kind === 'income' || pieces[0] === 'Income received') return [amount ? amount + ' received' : 'Income received', 'Transactions'];
+  if (kind === 'delete' || /transaction deleted/i.test(raw)) return ['Transaction deleted', pieces[1] || 'Records updated'];
   return [pieces[0] || 'SpendReserve', amount || 'SpendReserve'];
 }
 self.addEventListener('push',event=>event.waitUntil((async()=>{
