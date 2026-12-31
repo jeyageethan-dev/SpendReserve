@@ -1574,3 +1574,5 @@ html,body{min-height:100%;overscroll-behavior-y:none}
   #sc1 #sr-inbox .sr-history-group article{min-width:0!important;box-sizing:border-box!important}
   #ns-route-host .ns-route :is(#sc1 .main>main,#sdc1 .main>main){scrollbar-gutter:auto!important}
 }
+
+/* N18.11 publish marker */
