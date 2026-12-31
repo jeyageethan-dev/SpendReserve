@@ -7,7 +7,7 @@ Deno.serve(async req=>{
     if(error||!user)return new Response('Unauthorized',{headers,status:401});
     const input=await req.json();
     if(input.type==='config')return Response.json({publicKey:configure()},{headers});
-    const labels:Record<string,string>={test:'Test notification',income:'Income received',expense:'Expense recorded',salary:'Salary received',lend:'Money lent',borrow:'Money borrowed',repay:'Payment recorded',batch:'New transactions saved',backup:'Backup needs attention',backup_success:'Backup completed successfully',backup_failure:'Backup failed — check Drive status'};
+    const labels:Record<string,string>={test:'Test notification',income:'Income received',expense:'Expense recorded',salary:'Salary received',lend:'Money lent',borrow:'Money borrowed',repay:'Payment recorded',batch:'New transactions saved',backup:'Backup needs attention',backup_success:'Backup completed successfully',backup_failure:'Backup failed — check Drive status',delete:'Transaction deleted'};
     if(!Object.hasOwn(labels,input.type))return new Response('Invalid alert',{headers,status:400});
     const amount=/^[A-Za-z₹$€£. ]{1,10} [0-9,.]{1,24}$/.test(input.amount)?input.amount:'';
     const field=(value:unknown)=>typeof value==='string'?value.trim().replace(/[\r\n]/g,' ').slice(0,48):'';
