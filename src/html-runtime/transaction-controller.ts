@@ -4,6 +4,7 @@ import { calculateSummary, filterTransactions, getLocalDateString, sanitizeTrans
 import { markSheetSyncDirty } from '../lib/sheetOutbox';
 import { loadPendingSync, markTransactionDelete, markTransactionUpsert } from '../lib/pendingSync';
 import { markTxIdDeleted, markTxIdsDeleted, unmarkTxIdDeleted } from '../lib/storage';
+import { sendNativePushAlert } from '../lib/webPush';
 import type { FilterState, Transaction, TransactionType } from '../types/finance';
 import type { HtmlRuntimeStore } from './store';
 import type { WorkspaceController } from './workspace-controller';
@@ -61,6 +62,7 @@ export class TransactionController {
     if(this.workspace.isStageDraft()&&unique.some(id=>this.isLinked(id)))throw Error('Manage linked records from Lend & Borrow.');
     if(this.records().some(t=>unique.includes(t.id)&&t.salaryMovement&&['lend','borrow','receive','repay'].includes(t.salaryMovement)))throw Error('Manage linked records from Lend & Borrow.');
     const scope = this.workspace.getScope();
+    const deleted = this.records().filter((item) => unique.includes(item.id));
     const next = this.records().filter((item) => !unique.includes(item.id));
     validateSalaryChange(this.records(), next);
     this.workspace.persistTransactions(next);
@@ -69,6 +71,10 @@ export class TransactionController {
     unique.forEach((id) => markTransactionDelete(id, scope));
     markSheetSyncDirty(scope);
     this.refreshQueue();
+    void sendNativePushAlert('delete', {
+      category: `${unique.length} transaction${unique.length === 1 ? '' : 's'} deleted from your records.`,
+      tag: `delete-${deleted.map(item => item.id).join('-')}`,
+    }).catch(() => {});
   }
 
   offerCarryForward(today = getLocalDateString()) {
