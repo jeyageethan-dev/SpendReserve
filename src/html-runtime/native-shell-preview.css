@@ -68,7 +68,7 @@ html,body{background:var(--ns-bg)!important}
 }
 /* Contextual pages keep their brand and Back; the source has no command
    capsule on these pages, so leave that existing behaviour unchanged. */
-.native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:last-child{display:none!important}
+.native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:last-child{display:flex!important;align-items:center!important;gap:8px!important}
 .native-shell-root .ns-subpage-back[hidden],
 .native-shell-root .ns-subpage-title[hidden]{display:none!important}
 .native-shell-root .ns-subpage-back{
@@ -1499,3 +1499,7 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 #ns-route-host button,#ns-route-host a,#ns-route-host [role="button"],
 #ns-route-host summary{-webkit-tap-highlight-color:transparent;}
 #native-shell button,#native-shell a,#ns-route-host button,#ns-route-host a{touch-action:manipulation;}
+
+.native-shell-root .sr-bell{position:relative!important;overflow:visible!important;isolation:isolate}
+.native-shell-root .sr-bell-badge{top:-5px!important;right:-5px!important;border:2px solid var(--panel)!important}
+html,body{min-height:100%;overscroll-behavior-y:none}
