@@ -14,7 +14,7 @@ const fromBase64Url = (value: string) => {
 // compares only a URL origin (scheme + host + port), never a path.
 const corsOrigin = (() => {
   const appOrigin = Deno.env.get('APP_ORIGIN');
-  if (!appOrigin) return '';
+  if (!appOrigin) return 'https://jeyageethan-dev.github.io';
   try { return new URL(appOrigin).origin; } catch { return ''; }
 })();
 
