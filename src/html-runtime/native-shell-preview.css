@@ -1442,7 +1442,23 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 }
 #sdc1 [data-a="go:telegram"],#sdc1 [data-act="go:telegram"]{display:none!important}
 
-/* Unified bulk selection controls for records and lending. */
-#ns-route-host :is(#m15,#sd5,#final6) .sd-lending-selection-circle{border-radius:4px!important}
+/* Unified bulk selection controls for records and lending.
+   Keep the selected tick circular across dashboard, records, and lending. */
+#ns-route-host :is(#m15,#sd5,#final6) .sd-lending-selection-circle{
+  width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;
+  flex:0 0 20px!important;border-radius:50%!important;border:1.5px solid var(--sd-border-strong,var(--sd-ink-muted))!important;
+  background:transparent!important;color:#fff!important;display:grid!important;place-items:center!important;
+  font-size:12px!important;font-weight:750!important;line-height:1!important;
+  transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease!important
+}
+#ns-route-host :is(#m15,#sd5,#final6) .sd-lending-selection-circle.checked{
+  border-color:var(--sd-accent,var(--sd-income))!important;background:var(--sd-accent,var(--sd-income))!important;
+  box-shadow:none!important
+}
+#ns-route-host :is(#m15,#sd5,#final6) .sd-lending-selection-row,
+#ns-route-host :is(#m15,#sd5,#final6) .record[aria-selected=true],
+#ns-route-host :is(#m15,#sd5,#final6) .record.selected{
+  outline:none!important
+}
 #ns-route-host :is(#m15,#sd5) :is(.record[aria-selected=true],.record.selected,.transaction[aria-selected=true],.transaction.selected){background:color-mix(in srgb,var(--sd-accent) 8%,var(--sd-surface-2))!important;box-shadow:inset 3px 0 0 var(--sd-accent)!important}
 #ns-route-host :is(#m15,#sd5) :is(.record[aria-selected=true],.record.selected,.transaction[aria-selected=true])::before{content:'✓';display:grid;place-items:center;position:absolute;left:10px;top:50%;width:20px;height:20px;transform:translateY(-50%);border-radius:4px;background:var(--sd-accent);color:#fff;font-size:12px;font-weight:700}
