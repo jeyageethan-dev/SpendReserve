@@ -270,11 +270,13 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
   if (kind === 'backup_success' || /backup completed|backup saved/i.test(raw)) return ['Backup saved', 'Google Drive'];
   if (kind === 'expense' || pieces[0] === 'Expense recorded') return [amount ? amount + ' spent' : 'Expense recorded', pieces.slice(2).join(' · ') || 'Transactions'];
   if (kind === 'income' || pieces[0] === 'Income received') return [amount ? amount + ' received' : 'Income received', pieces.slice(2).join(' · ') || 'Transactions'];
-  return [pieces[0] || 'SpendReserve', pieces.slice(1).join(' · ') || 'SpendReserve'];
+  return [pieces[0] || 'SpendReserve', pieces.slice(1).join(' · ') || ''];
         }
         const formatDetail = (raw: string) => {
           const clean = raw.trim();
-          if (!clean || /^(transactions?|spendreserve)$/i.test(clean)) return '';
+          if (!clean) return '';
+          if (/^spendreserve$/i.test(clean)) return 'Transactions';
+          if (/^transactions?$/i.test(clean)) return 'Transactions';
           return clean.split(' · ').map(part => part.trim()).filter(Boolean).join(' · ');
         };
         const render = () => {
