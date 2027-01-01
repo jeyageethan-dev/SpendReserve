@@ -10,6 +10,8 @@ import {
   decideFamilyConnectionRequest,
   revokeFamilyConnection,
   type FamilyConnectionRequest,
+  fetchFamilyOverview,
+  type FamilyOverviewMember,
 } from '../lib/familyAccess';
 
 type Props = {
@@ -34,6 +36,8 @@ export const FamilyAccountPanel: React.FC<Props> = ({
   const [requestEmail, setRequestEmail] = useState('');
   const [requesting, setRequesting] = useState(false);
   const [requests, setRequests] = useState<FamilyConnectionRequest[]>([]);
+  const [overview, setOverview] = useState<FamilyOverviewMember[]>([]);
+  const [overviewCoverage, setOverviewCoverage] = useState({ included: 0, available: 0 });
 
   useEffect(() => {
     if (!FAMILY_ACCESS_ENABLED || !currentUserId) return;
@@ -46,6 +50,21 @@ export const FamilyAccountPanel: React.FC<Props> = ({
       .catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load connected accounts.'))
       .finally(() => setLoading(false));
   }, [currentUserId]);
+
+  useEffect(() => {
+    if (!FAMILY_ACCESS_ENABLED || !currentUserId) return;
+    void fetchFamilyOverview()
+      .then((result) => {
+        setOverview(result.members || []);
+        setOverviewCoverage(result.coverage || { included: 0, available: 0 });
+      })
+      .catch(() => {
+        // Combined reporting is an explicit owner grant. A denied scope is
+        // intentionally rendered as no overview, not as misleading zeroes.
+        setOverview([]);
+        setOverviewCoverage({ included: 0, available: 0 });
+      });
+  }, [currentUserId, connections.length]);
 
   if (!FAMILY_ACCESS_ENABLED || !currentUserId) return null;
 
@@ -130,6 +149,34 @@ export const FamilyAccountPanel: React.FC<Props> = ({
       </div>
 
       {error && <p className="mt-3 text-xs text-rose-600">{error}</p>}
+      {overview.length > 0 && (
+        <div className="mt-4 rounded-xl border border-emerald-200/70 bg-emerald-50/60 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">Combined overview</p>
+              <p className="mt-0.5 text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
+                Informational only · {overviewCoverage.included} of {overviewCoverage.available} authorized accounts
+              </p>
+            </div>
+            <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">Owner-approved</span>
+          </div>
+          <div className="mt-2 divide-y divide-emerald-200/70 dark:divide-emerald-900/50">
+            {overview.map((member) => (
+              <div key={member.connection_id} className="flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{member.display_name || 'Connected account'}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Today {member.currency} {Number(member.today_spending || 0).toLocaleString()} · Month {member.currency} {Number(member.month_spending || 0).toLocaleString()}
+                  </p>
+                </div>
+                {member.alert && <span className="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">Important</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+
 
       {!loading && !error && sharedWithMe.length === 0 && sharedByMe.length === 0 && (
         <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">No connected accounts yet.</p>
