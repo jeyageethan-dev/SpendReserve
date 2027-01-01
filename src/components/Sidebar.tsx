@@ -30,6 +30,9 @@ interface SidebarProps {
   onSignOut: () => void;
   onOpenProfile: () => void;
   onOpenAuthHelp: () => void;
+  familyActiveOwnerId?: string | null;
+  onSwitchFamilyAccount?: (ownerId: string) => void;
+  onExitFamilyAccount?: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -53,6 +56,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSignOut,
   onOpenProfile,
   onOpenAuthHelp,
+  familyActiveOwnerId = null,
+  onSwitchFamilyAccount,
+  onExitFamilyAccount,
   collapsed,
   onToggleCollapse,
 }) => {
@@ -217,6 +223,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onSignOut={onSignOut}
         onOpenProfile={onOpenProfile}
         onOpenAuthHelp={onOpenAuthHelp}
+        familyActiveOwnerId={familyActiveOwnerId}
+        onSwitchFamilyAccount={onSwitchFamilyAccount}
+        onExitFamilyAccount={onExitFamilyAccount}
       />
     </aside>
   );
