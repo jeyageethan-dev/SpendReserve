@@ -121,6 +121,88 @@ Deno.serve(async (req) => {
       return json({ connection });
     }
 
+    if (action === 'create_request') {
+      const ownerId = typeof body.owner_id === 'string' ? body.owner_id : '';
+      if (!ownerId || ownerId === user.id) return json({ error: 'A different account owner is required.' }, 400);
+      const requestedPermissions = { ...permissionDefaults, ...(body.permissions && typeof body.permissions === 'object' ? body.permissions : {}) };
+      const message = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : null;
+      const { data: request, error } = await admin.from('family_connection_requests').insert({
+        requester_id: user.id,
+        owner_id: ownerId,
+        requested_permissions: requestedPermissions,
+        message,
+      }).select('id,requester_id,owner_id,status,requested_permissions,message,created_at,updated_at').single();
+      if (error) {
+        if (error.code === '23505') return json({ error: 'A pending connection request already exists.' }, 409);
+        throw error;
+      }
+      await admin.from('family_audit_events').insert({
+        owner_id: ownerId, actor_id: user.id, action: 'connection_request_created',
+        resource_type: 'family_connection_request', resource_id: request.id,
+      });
+      return json({ request });
+    }
+
+    if (action === 'list_requests') {
+      const { data: requests, error } = await admin.from('family_connection_requests')
+        .select('id,requester_id,owner_id,status,requested_permissions,message,decided_by,decided_at,created_at,updated_at')
+        .or(`owner_id.eq.${user.id},requester_id.eq.${user.id}`)
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      return json({ requests: requests || [] });
+    }
+
+    if (action === 'decide_request') {
+      const requestId = typeof body.request_id === 'string' ? body.request_id : '';
+      const decision = body.decision === 'approve' ? 'approve' : body.decision === 'decline' ? 'decline' : '';
+      if (!requestId || !decision) return json({ error: 'Request id and decision are required.' }, 400);
+      const { data: request, error: requestError } = await admin.from('family_connection_requests')
+        .select('id,requester_id,owner_id,status,requested_permissions')
+        .eq('id', requestId).maybeSingle();
+      if (requestError) throw requestError;
+      if (!request || request.owner_id !== user.id) return json({ error: 'Only the account owner can decide this request.' }, 403);
+      if (request.status !== 'pending') return json({ error: 'This request has already been decided.' }, 409);
+
+      const decidedAt = new Date().toISOString();
+      if (decision === 'decline') {
+        const { data: declined, error } = await admin.from('family_connection_requests')
+          .update({ status: 'declined', decided_by: user.id, decided_at: decidedAt })
+          .eq('id', requestId).eq('status', 'pending')
+          .select('id,status,decided_at').maybeSingle();
+        if (error) throw error;
+        if (!declined) return json({ error: 'This request has already been decided.' }, 409);
+        await admin.from('family_audit_events').insert({
+          owner_id: user.id, actor_id: user.id, action: 'connection_request_declined',
+          resource_type: 'family_connection_request', resource_id: requestId,
+        });
+        return json({ request: declined });
+      }
+
+      const { data: approved, error: approveError } = await admin.from('family_connection_requests')
+        .update({ status: 'approved', decided_by: user.id, decided_at: decidedAt })
+        .eq('id', requestId).eq('status', 'pending')
+        .select('id,status,decided_at').maybeSingle();
+      if (approveError) throw approveError;
+      if (!approved) return json({ error: 'This request has already been decided.' }, 409);
+
+      const { data: connection, error: connectionError } = await admin.from('family_connections').upsert({
+        owner_id: user.id,
+        member_id: request.requester_id,
+        status: 'active',
+        permissions: request.requested_permissions || permissionDefaults,
+        invited_by: user.id,
+        accepted_at: decidedAt,
+      }, { onConflict: 'owner_id,member_id' })
+        .select('id,owner_id,member_id,status,permissions,accepted_at,created_at,updated_at').single();
+      if (connectionError) throw connectionError;
+      await admin.from('family_audit_events').insert({
+        owner_id: user.id, actor_id: user.id, connection_id: connection.id,
+        action: 'connection_request_approved', resource_type: 'family_connection', resource_id: connection.id,
+        metadata: { request_id: requestId },
+      });
+      return json({ connection });
+    }
+
     if (action === 'projection') {
       const targetOwnerId = typeof body.owner_id === 'string' ? body.owner_id : '';
       if (!targetOwnerId) return json({ error: 'Owner id is required.' }, 400);
