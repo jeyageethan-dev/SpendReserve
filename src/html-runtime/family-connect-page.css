@@ -172,21 +172,11 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
   .fc-header h1 { font-size: 21px; }
   .fc-dialog { margin: auto auto 0; width: 100%; max-width: 100%; max-height: calc(100dvh - 40px); border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
 }
-html.fc-shared[data-fc-create="no"] #native-shell [data-pop="add"],
-html.fc-shared[data-fc-create="no"] #ns-route-host [data-pop="add"],
-html.fc-shared[data-fc-create="no"] #ns-route-host [data-dialog="Cash In"],
-html.fc-shared[data-fc-create="no"] #ns-route-host [data-dialog="Expense"],
-html.fc-shared[data-fc-edit="no"] #ns-route-host :is([data-sd5-sheet-edit], #ns-records button[data-edit]),
-html.fc-shared[data-fc-delete="no"] #ns-route-host :is([data-sd5-sheet-delete],#ns-records [data-singledelete]),
-html.fc-shared #ns-route-host :is([data-sd5-bulk-delete],#ns-records [data-bulkdelete]),
-html.fc-shared #ns-route-host [data-dialog="Budget"],
-html.fc-shared:has(#ns-lending.is-active) #native-shell [data-pop="add"],
-html.fc-shared #ns-lending :is([data-act="choose"],[data-act="confirm"],[data-act="settle"],[data-create-person],[data-sd-lend-edit],[data-sd-lend-delete],[data-sd-lend-selection],.sd-saved-person-delete,.sd-salary-repayment,.sd-repay-remaining,[data-sd-b2-action]) { display: none !important; }
 @media (min-width: 900px) {
   .fc-workspace { padding: 72px 0 32px 220px; scrollbar-gutter: stable both-edges; }
 }
 #native-shell > .sd-native-header-pop:has([data-sd-account="family"]) {
-  width: 280px !important;
+  width: 248px !important;
   max-height: calc(100dvh - 80px);
   overflow: auto;
   border-radius: 16px;
@@ -195,7 +185,7 @@ html.fc-shared #ns-lending :is([data-act="choose"],[data-act="confirm"],[data-ac
 #native-shell > .sd-native-header-pop:has([data-sd-account="family"]) > button { min-height: 42px; font-size: 15px; }
 #native-shell > .sd-native-header-pop:has([data-sd-account="family"]) .sd-native-profile { padding: 4px 0 8px; }
 #native-shell > .sd-native-header-pop:has([data-sd-account="family"]) .sd-native-profile b { font-size: 16px; }
-#native-shell > .sd-native-header-pop:has([data-sd-account="family"]) .sd-native-profile span { font-size: 14px; margin-top: 6px; }
+#native-shell > .sd-native-header-pop:has([data-sd-account="family"]) .sd-native-profile > div > span { font-size: 13px; margin-top: 3px; }
 .fc-theme .fc-solid:disabled { opacity: 1; background: var(--fc-inset); color: var(--fc-muted); }
 .fc-choice small { font-size: 14px; color: var(--fc-muted); }
 .fc-split { display: grid; gap: 16px; align-items: start; }
@@ -239,8 +229,17 @@ html.fc-shared #ns-lending :is([data-act="choose"],[data-act="confirm"],[data-ac
 
 @media (max-width: 899px) {
   #native-shell > .sd-native-header-pop:not(.sd-native-sidebar-pop):has([data-sd-account="family"]) {
-    width: min(352px, calc(100vw - 24px)) !important;
+    width: min(272px, calc(100vw - 24px)) !important;
     box-sizing: border-box;
     top: calc(57px + env(safe-area-inset-top, 0px));
   }
 }
+
+#native-shell .sd-native-profile > .fc-switch-toggle {
+  flex: 0 0 32px; width: 32px; min-height: 34px;
+  margin-inline-start: auto; padding: 0; display: grid; place-items: center;
+}
+#native-shell .fc-switch-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+#native-shell .fc-profile-switch[hidden] { display: none; }
+#native-shell .fc-switch-copy { flex: 1; min-width: 0; }
+#native-shell .fc-switch-copy b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

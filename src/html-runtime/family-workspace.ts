@@ -29,7 +29,7 @@ export function familyWorkspace(owner: SpendDeskApplicationEngine, changed: () =
       ...own,
       identity: { ...own.identity, storageScope: `family:${own.identity.userId}:${target!.id}` },
       workspace: {
-        profile: { name: target!.name, email: '', avatar: null },
+        profile: { name: workspace.profile.name.trim() || target!.name, email: '', avatar: null },
         activeSheet: null,
         transactions: workspace.transactions as Transaction[],
         lendItems: projection!.permissions?.lending ? workspace.lendItems as LendItem[] : [],
@@ -151,7 +151,7 @@ export function familyWorkspace(owner: SpendDeskApplicationEngine, changed: () =
 
   return {
     view, select, refresh, write,
-    selected: () => target,
+    selected: () => target && { ...target, name: projection?.workspace.profile.name.trim() || target.name },
     permissions: () => projection?.permissions,
     dateFormat: () => projection?.workspace.dateFormat,
     dispose() { generation++; stopMirroring(); void display.dispose(); },

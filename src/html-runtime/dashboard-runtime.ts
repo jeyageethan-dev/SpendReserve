@@ -364,11 +364,24 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     if(b?.hasAttribute('data-close-photo')||target.classList.contains('sd5-photo-overlay')){stop(event);$('.sd5-photo-overlay')?.remove();enhance();return;}
     if(b?.hasAttribute('data-replace-photo')){stop(event);$('.sd5-photo-overlay')?.remove();$<HTMLInputElement>('#sd5receipt')?.click();return;}
     if(b?.dataset.act==='closedialog'||target.classList.contains('overlay')){stop(event);requestFormClose();return;}
+    const grants = options.permissions?.();
+    if (b && grants && (
+      (b.matches('[data-sd5-sheet-edit]') && !grants.edit) ||
+      (b.matches('[data-sd5-sheet-delete],[data-sd5-bulk-delete],[data-sd5-confirm-delete]') && !grants.delete) ||
+      b.matches('[data-dialog="Budget"],[data-dialog="Bank SMS Reader"]') ||
+      (b.matches('[data-pop="add"],[data-dialog="Cash In"],[data-dialog="Expense"]') && !(editing ? grants.edit : grants.create)) ||
+      (b.dataset.act === 'save' && ($('#sd5budget') || !(editing ? grants.edit : grants.create)))
+    )) {
+      stop(event);
+      notify('Access denied', false);
+      return;
+    }
     if(b?.matches('[data-sd5-sheet-edit]')){stop(event);const overlay=b.closest('.sd5-sheet-overlay') as HTMLElement & {_recordRow?:HTMLElement};editing=overlay._recordRow?.dataset.engineId||null;const record=engine.store.getState().workspace?.transactions.find(t=>t.id===editing);if(!record)return;if(record.salaryMovement&&record.salaryMovement!=='external'){notify('Manage this linked or internal movement from its original action.',false);return;}overlay.remove();bridge.openDialog(record.type==='cash_added'?'Cash In':'Expense');enhanceForm();$<HTMLInputElement>('#sd5amount')!.value=String(record.amount);$<HTMLInputElement>('#sd5desc')!.value=record.notes;$<HTMLInputElement>('#sd5date')!.value=record.date;$('[data-form-date] span')!.textContent=prettyDate(record.date);$<HTMLButtonElement>(`[data-pay="${record.paymentMethod==='Card'?'Card':'Cash'}"]`)!.click();root.querySelectorAll<HTMLElement>('[data-category]').forEach(n=>n.classList.toggle('selected',n.dataset.category===record.category));receipt=record.receiptImage||'';receiptMeta=record.receiptMetadata;renderReceipt();amountState();enhanceModal();return;}
     if(options.persistentShell && b?.matches('[data-sd5-sheet-delete],[data-sd5-bulk-delete]')){
       stop(event);const overlay=b.closest('.sd5-sheet-overlay') as (HTMLElement & {_recordRow?:HTMLElement}) | null;
       const rows=overlay ? [overlay._recordRow] : [...root.querySelectorAll<HTMLElement>('.records-enhanced .sd5-selected')];
       const ids=[...new Set(rows.flatMap(row=>row?.dataset.engineId?[row.dataset.engineId]:[]))];if(!ids.length)return;
+      if (grants && ids.length > 1) { notify('Delete shared transactions one at a time.', false); return; }
       openSharedConfirmation(root,{title:ids.length===1?'Delete transaction?':`Delete ${ids.length} transactions?`,identity:ids.length===1?(()=>{const t=engine.store.getState().workspace?.transactions.find(t=>t.id===ids[0]);return t?`${t.notes.trim()||t.category} · Rs ${t.amount.toLocaleString('en-LK')}`:undefined;})():undefined,message:canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.',confirmLabel:'Delete',destructive:true,onConfirm:async()=> {
         try{
           if (options.permissions?.()) {
@@ -419,6 +432,8 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   let lastSheets=engine.store.getState().integrations.googleSheets;
   const unsubscribe=engine.store.subscribe(state=>{if(state.identity.storageScope!==observedScope){observedScope=state.identity.storageScope;resetReceipt();editing=null;bridge.closeDialog();numbers.dispose();sync();}if(lastSheets!==state.integrations.googleSheets){lastSheets=state.integrations.googleSheets;projectSheetsStatus();}});
   const openApprovedTransactionAction = (action: 'cash-in'|'expense'|'bank-sms') => {
+    const grants = options.permissions?.();
+    if (grants && (!grants.create || action === 'bank-sms')) { notify('Access denied', false); return; }
     trigger = null; editing = null; resetReceipt();
     bridge.openDialog(action === 'cash-in' ? 'Cash In' : action === 'expense' ? 'Expense' : 'Bank SMS Reader');
     enhanceModal();

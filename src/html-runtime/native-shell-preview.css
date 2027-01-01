@@ -1586,7 +1586,7 @@ html,body{min-height:100%;overscroll-behavior-y:none}
 }
 @media (max-width: 899px) {
   #native-shell > .sd-native-header-pop:not(.sd-native-sidebar-pop) {
-    width: min(352px, calc(100vw - 24px)) !important;
+    width: min(272px, calc(100vw - 24px)) !important;
   }
   html body #native-shell .ns-header > .sd-dashboard-header .row button.plain[data-pop="account"] {
     border-radius: 50% !important;

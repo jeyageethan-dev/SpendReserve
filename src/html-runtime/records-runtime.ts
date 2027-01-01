@@ -212,6 +212,15 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
     const button = target.closest<HTMLButtonElement>('button');
     if (!button) return;
     const data = button.dataset;
+    const grants = options.permissions?.();
+    if (grants && (
+      (!grants.delete && (data.singledelete !== undefined || data.bulkdelete !== undefined || data.confirmdelete !== undefined)) ||
+      (!grants.edit && (data.edit !== undefined || data.save !== undefined && bridge.getEditing()))
+    )) {
+      stop(event);
+      notify('Access denied', false);
+      return;
+    }
     if(options.persistentShell && data.back!==undefined && bridge.getEditing() && event.isTrusted){
       const sheet=button.closest<HTMLElement>('.sheet');
       if(sheet&&hasChangedFields(sheet)){stop(event);openSharedConfirmation(root,{title:'Discard changes?',message:'Your edits will not be saved.',confirmLabel:'Discard',destructive:true,onConfirm:()=>{if(button.isConnected)button.click();}});return;}
@@ -224,6 +233,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
       const sourceIds = data.singledelete !== undefined && detail !== null ? [detail] : bridge.getSelected();
       const ids = [...new Set(sourceIds.map(id => engineIdBySourceId.get(id)).filter((id): id is string => Boolean(id)))];
       if (!ids.length) return;
+      if (grants && ids.length > 1) { notify('Delete shared transactions one at a time.', false); return; }
       openSharedConfirmation(root, {
         title: ids.length === 1 ? 'Delete transaction?' : `Delete ${ids.length} transactions?`,
         identity: ids.length === 1 ? (() => {const item = engine.store.getState().workspace?.transactions.find(t=>t.id===ids[0]); return item ? `${item.notes.trim() || item.category} · Rs ${item.amount.toLocaleString('en-LK')}` : undefined;})() : undefined,

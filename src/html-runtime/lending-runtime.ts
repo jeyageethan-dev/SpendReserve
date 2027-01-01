@@ -340,6 +340,16 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     menu.addEventListener('keydown',e=>{const buttons=[...menu.querySelectorAll<HTMLButtonElement>('button')],i=buttons.indexOf(document.activeElement as HTMLButtonElement);if(e.key==='Escape'){e.preventDefault();closePersonMenu(true);}else if(e.key==='Tab'){closePersonMenu();}else if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[next]?.focus({preventScroll:true});}},{signal});
     menu.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true});
   };
+  const sharedReadOnly = () => Boolean(options.persistentShell && document.documentElement.classList.contains('fc-shared'));
+  const mutationControls = '[data-act="choose"],[data-act="confirm"],[data-act="settle"],[data-form],[data-create-person],[data-sd-lend-edit],[data-sd-lend-delete],[data-sd-lend-selection],.sd-saved-person-delete,[data-sd-b2-action],[data-bulk-ui],[data-bulk-delete]';
+  document.addEventListener('click', event => {
+    const target = event.target as HTMLElement;
+    if (sharedReadOnly() && root.contains(target) && target.closest(mutationControls)) {
+      stop(event);
+      notify('Access denied', false);
+    }
+  }, { capture: true, signal: abort.signal });
+
   installContextualAddMenu({
     root,
     trigger: () => root.querySelector<HTMLElement>('button[data-act="choose"]'),
@@ -356,18 +366,10 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   installSharedNativePrecision(root);
   setViewport(); setTheme(); sync();
 
-  const sharedReadOnly = () => Boolean(options.persistentShell && document.documentElement.classList.contains('fc-shared'));
-  const mutationControls = '[data-act="choose"],[data-act="confirm"],[data-act="settle"],[data-form],[data-create-person],[data-sd-lend-edit],[data-sd-lend-delete],[data-sd-lend-selection],.sd-saved-person-delete,[data-sd-b2-action]';
-
   document.addEventListener('click', event => {
     const target = event.target as HTMLElement;
     if (!root.contains(target)) {
       if (!target.closest('#native-shell')) closeHeaderPopover();
-      return;
-    }
-    if (sharedReadOnly() && target.closest(mutationControls)) {
-      stop(event);
-      notify('Access denied', false);
       return;
     }
     // Let the immutable L7 handler switch its preview device/theme first,

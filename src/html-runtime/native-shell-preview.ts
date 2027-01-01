@@ -10,12 +10,12 @@ import { resolveWorkspaceAccess, canUseQAIntegrations, isQAIdentity, type Worksp
 import { readOnlySettingsAction, verifiedSignInMethod, validDateFormat, formatRecordDate, displayRecordDate } from './stage-settings-access';
 import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync, ledgerSaveDelay } from './stage-auto-sync';
-import { StagePersistence, supabaseStageTransport, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
+import { buildStageCandidate, StagePersistence, supabaseStageTransport, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, openTabDraft, type StorageLike, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild, cleanWorkspaceBuild, workspaceRoot } from './auth-stage';
-import { acceptFamilyInvitation, FamilyAccessError, getFamilyAccessAvailability, getFamilyDirectory, respondToFamilyRequest, FAMILY_ACCESS_ENABLED, type FamilyPermissions } from '../lib/familyAccess';
+import { acceptFamilyInvitation, FamilyAccessError, getFamilyAccessAvailability, getFamilyDirectory, respondToFamilyRequest, FAMILY_ACCESS_ENABLED } from '../lib/familyAccess';
 import { fc12StagingWorkspaceBuild, isFc12StagingLocation, readFc12StagingConfig } from './fc12-staging';
 import { isProductionWorkspaceUrl, productionWorkspaceRoot } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
@@ -43,7 +43,7 @@ import { observeProgress, installSourceExitMotion } from './interaction-motion';
 import { updateSmartSync, installValueMotion, installNativeTouchAndKeyboard } from './final-native-polish';
 import { installRecordInteractionPolish } from './record-interaction-polish';
 import { createSharedShellMarkup } from './shared-dashboard-header';
-import { workspaceDate, selectWorkspaceDate, resetWorkspaceDate } from './selected-workspace-date';
+import { workspaceDate, selectWorkspaceDate } from './selected-workspace-date';
 import { openRecordsCalendar, closeSharedHeaderPopovers, openSharedAccountMenu } from './shared-native-ui';
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
 import { createShellOverlaySynchronizer } from './shell-overlays';
@@ -427,31 +427,33 @@ async function start() {
   const permissions = () => shared?.permissions();
   const sharedWrite = shared?.write;
   const dashboard = await mountDashboardRuntime({ engine: financialEngine, persistentShell: true, permissions, sharedWrite });
+  const canOpenContextualTransaction = (action: Parameters<typeof dashboard.openAddAction>[0]) => {
+    const grants = permissions();
+    if (!grants || grants.create && action !== 'bank-sms') return true;
+    showSignatureToast(roots[active], 'Access denied', false, 'warning');
+    return false;
+  };
+  function openContextualTransaction(action: Parameters<typeof dashboard.openAddAction>[0]) {
+    if (!canOpenContextualTransaction(action)) return;
+    setActive('dashboard', true);
+    dashboard.openAddAction(action);
+  }
   const records = await mountRecordsRuntime({
     engine: financialEngine, permissions, sharedWrite,
     persistentShell: true,
-    onContextualAdd: action => {
-      setActive('dashboard', true);
-      dashboard.openAddAction(action);
-    },
+    onContextualAdd: openContextualTransaction,
   });
   const analytics = await mountAnalyticsRuntime({
     engine: financialEngine,
     persistentShell: true,
-    onContextualAdd: action => {
-      setActive('dashboard', true);
-      dashboard.openAddAction(action);
-    },
+    onContextualAdd: openContextualTransaction,
   });
   const lending = await mountLendingRuntime({ engine: financialEngine, persistentShell: true });
   const integrations = await mountIntegrationsRuntime({
     engine,
     persistentShell: true,
     stageMode: stage,
-    onContextualAdd: action => {
-      setActive('dashboard', true);
-      dashboard.openAddAction(action);
-    },
+    onContextualAdd: openContextualTransaction,
   });
   const productionDelivery=cleanWorkspaceBuild
     &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true'
@@ -562,10 +564,7 @@ async function start() {
     stageMode: stage,
     signInMethod:verifiedSignInMethod(stageRemoteBase?.user.app_metadata),
     dateFormat:validDateFormat(savedDateFormat)?savedDateFormat:undefined,
-    onContextualAdd: action => {
-      setActive('dashboard', true);
-      dashboard.openAddAction(action);
-    },
+    onContextualAdd: openContextualTransaction,
   });
   resetRouteTransient = route => {
     const root = roots[route];
@@ -585,6 +584,7 @@ async function start() {
     }
   };
   registerPersistentShellNavigator((page, addAction, integration) => {
+    if (addAction && !canOpenContextualTransaction(addAction)) return;
     const fromSettings = active === 'settings' && page === 'integrations';
     setActive(page, true, fromSettings);
     if(integration==='telegram'&&page==='integrations'){window.__spendDeskIntegrationsC1?.showTelegram();const url=new URL(location.href);url.searchParams.set('sub','telegram');history.replaceState({...history.state,sub:'telegram'},'',url);}
@@ -888,6 +888,21 @@ async function start() {
         const style=getComputedStyle(node);
         return node.getClientRects().length>0&&style.display!=='none'&&style.visibility!=='hidden';
       });
+    const adoptVerifiedWorkspace = (snapshot: NonNullable<Parameters<Parameters<typeof watchStageRemote>[2]>[1]>) => {
+      let nextJournal=new StageOfflineJournal(stageOwner!,snapshot.remote,snapshot.hash,draftStorage,{hash:stageBaseHash!,rows:stageRemoteBase!.workspace});
+      if(nextJournal.legacyConflict){nextJournal=nextJournal.recoverLegacyConflict();legacyRecovered=true;recoveryExport.hidden=false;feedback('Cloud reopened. Older unsynced changes retained separately.','info');}
+      if(nextJournal.conflict){saveConflict=true;throw Error('Local draft retained');}
+      const transport = workspaceAccess === 'candidate' ? validatedWorkspaceCandidateTransport(candidateEndpoint) : supabaseStageTransport();
+      const nextSave=new StagePersistence(stageOwner!,snapshot.remote,transport);
+      autoSync?.cancel();journal=nextJournal;workspaceSave=nextSave;stageBaseHash=snapshot.hash;
+      stageRemoteBase={...stageRemoteBase!,remote:snapshot.remote,workspace:snapshot.workspace};
+      remoteChanged=false;saveConflict=false;saveUncertain=false;stageRemote='current';lastVerifiedAt=Date.now();
+      engine.workspace.initializeDraft(stageOwner!,nextJournal.restore(snapshot.workspace),snapshot.remote);
+      engine.workspace.setStageJournal(w=>journal!.save(w));
+      if(journal.hasDraft)engine.workspace.markDraftChanged();
+      renderStageNotice();resolveRemoteCheck?.('current');
+      void refreshIntegrationStatus?.().catch(()=>undefined);
+    };
     const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,(status,snapshot)=>{
       if(stageInvalidated)return;
       if(!draft){
@@ -906,18 +921,7 @@ async function start() {
       const canAdopt=workspaceAccess==='candidate'&&status==='changed'&&snapshot?.remote&&stageRemoteBase&&workspaceSave&&journal&&(confirmedDraft?!editing:(!saveBusy&&!saveUncertain&&!signOutBusy&&navigator.onLine&&!editing));
       if(canAdopt&&snapshot&&stageRemoteBase&&stageOwner){
         try{
-          let nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,draftStorage,{hash:stageBaseHash!,rows:stageRemoteBase.workspace});
-          if(nextJournal.legacyConflict){nextJournal=nextJournal.recoverLegacyConflict();legacyRecovered=true;recoveryExport.hidden=false;feedback('Cloud reopened. Older unsynced changes retained separately.','info');}
-          if(nextJournal.conflict){saveConflict=true;throw Error('Local draft retained');}
-          const nextSave=new StagePersistence(stageOwner,snapshot.remote,validatedWorkspaceCandidateTransport(candidateEndpoint));
-          autoSync?.cancel();journal=nextJournal;workspaceSave=nextSave;stageBaseHash=snapshot.hash;
-          stageRemoteBase={...stageRemoteBase,remote:snapshot.remote,workspace:snapshot.workspace};
-          remoteChanged=false;saveConflict=false;saveUncertain=false;stageRemote='current';lastVerifiedAt=Date.now();
-          engine.workspace.initializeDraft(stageOwner,nextJournal.restore(snapshot.workspace),snapshot.remote);
-          engine.workspace.setStageJournal(w=>journal!.save(w));
-          if(journal.hasDraft)engine.workspace.markDraftChanged();
-          renderStageNotice();resolveRemoteCheck?.('current');
-          void refreshIntegrationStatus?.().catch(()=>undefined);
+          adoptVerifiedWorkspace(snapshot);
           startRemoteWatch();return;
         }catch{saveConflict=true;/* Preserve local state if the verified snapshot cannot safely be adopted. */}
       }
@@ -1368,7 +1372,8 @@ async function start() {
       });
       const extendedQASettings=()=>canUseQAIntegrations(workspaceAccess)&&location.origin==='https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app';
       const saveSettings=async(patch:Record<string,unknown>)=>{
-        if (workspaceAccess === 'candidate') {
+        const profileName = Object.keys(patch).length === 1 && typeof patch.name === 'string' ? patch.name : undefined;
+        if (workspaceAccess === 'candidate' || (profileName && productionWorkspaceBuild)) {
           if (!canWriteVerifiedBase()) throw Error('Settings require a verified cloud workspace.');
         } else requireClean();
         const hash = stageBaseHash!;
@@ -1378,7 +1383,20 @@ async function start() {
         try{
           let v;
           if(workspaceAccess==='qa')v=await qaInvoke('settings',{expectedHash:hash,patch});
-          else{
+          else if (workspaceAccess === 'local' && profileName && productionWorkspaceBuild && stageOwner && stageRemoteBase) {
+            const owner = stageOwner;
+            const base = stageRemoteBase.remote;
+            const transport = supabaseStageTransport();
+            if (await transport.currentOwner() !== owner.id || stageInvalidated) throw Error('Account changed');
+            const workspace = stageRemoteBase.workspace;
+            const profile = { ...(base?.profile ?? workspace.profile), name: profileName };
+            const revision = Math.max(Date.now(), (base?.updatedAt ?? 0) + 1);
+            const next = base ? { ...base, owner: workspace.profile.email, profile, updatedAt: revision }
+              : buildStageCandidate(owner, null, { ...workspace, profile }, revision);
+            const result = await transport.compareAndSave(owner.id, base, next);
+            if (await transport.currentOwner() !== owner.id || stageInvalidated) throw Error('Account changed');
+            v = { result };
+          } else{
             if(workspaceAccess!=='candidate'||stageInvalidated)throw Error('Workspace unavailable');
             const {data:before,error:beforeError}=await stageClient().auth.getUser();
             if(beforeError||before.user?.id!==stageOwner?.id||stageInvalidated)throw Error('Account changed');
@@ -1389,6 +1407,19 @@ async function start() {
           }
           if(v.result==='conflict'){saveConflict=true;throw Error('Cloud changed');}
           if(!['saved','already_saved'].includes(v.result))throw Error('Settings save not confirmed');
+          if (profileName && workspaceAccess !== 'qa') {
+            const verified = await loadStageWorkspace(() => {});
+            try {
+              if (stageInvalidated || !verified?.remote || verified.user.id !== stageOwner?.id || verified.workspace.profile.name !== profileName) throw Error('Profile save not confirmed');
+              const hash = await snapshotHash(verified.remote);
+              if (stageInvalidated || journal?.hasDraft) throw Error('Workspace changed');
+              roots.settings.querySelector<HTMLElement>('.dialog [data-a="close"]')?.click();
+              adoptVerifiedWorkspace({ remote: verified.remote, workspace: verified.workspace, hash });
+              startRemoteWatch();
+              feedback('Profile name saved', 'success');
+            } finally { verified?.dispose(); }
+            return;
+          }
           location.reload();
         }catch(e){saveConflict=true;throw e;}finally{saveBusy=false;renderStageNotice();}
       };
@@ -1431,7 +1462,7 @@ async function start() {
         if(/[<>\x00-\x1f]/.test(name)||name.length>(source.dialog==='profile'?80:60)){feedback('Enter a valid name within the allowed length.','warning');return;}
         if(source.page==='account'&&source.dialog==='profile'){
           if(source.profileDraft?.busy){feedback('Wait for the photo to finish processing.','warning');return;}
-          const patch:Record<string,unknown>={};if(name!==source.profile.name)patch.name=name;
+          const patch:Record<string,unknown>={};if(name!==engine.store.getState().workspace?.profile.name)patch.name=name;
           const photo=source.profileDraft?.avatar??null;
           if(source.profileDraft&&photo!==source.profile.avatar){if(!extendedQASettings()){feedback('Profile photo changes are unavailable for this account.','warning');return;}if(photo!==null&&(!/^data:image\/(jpeg|png|webp);base64,/.test(photo)||photo.length>220000)){feedback('Choose a smaller JPG, PNG or WebP photo.','warning');return;}patch.avatar=photo;}
           if(!Object.keys(patch).length){roots.settings.querySelector<HTMLElement>('[data-a="close"]')?.click();return;}
@@ -1506,7 +1537,10 @@ async function start() {
       document.addEventListener('click',event=>{
         const el=event.target as HTMLElement;
         const root=el.closest('#ns-settings,#ns-integrations');
-        if(!root||!workspaceSave||el.closest('#sr-inbox,.sr-history-clear,.sr-history-mark-read,.sr-history-settings,[role="alertdialog"],.overlay,.sd-modal,.sd-confirmation'))return;
+        if(!root||!workspaceSave||el.closest('#sr-inbox,.sr-history-clear,.sr-history-mark-read,.sr-history-settings,[role="alertdialog"],.sd-modal,.sd-confirmation'))return;
+        // The native Settings dialog owns its backdrop and Cancel. Its Save
+        // action must use the authenticated settings handler.
+        if (el.closest('.overlay') && !(root === roots.settings && el.closest('#sc1 .dialog [data-a="save"]') && window.__spendDeskSettingsC1?.snapshot().dialog === 'profile')) return;
         const b=el.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');
         if(!b)return;
         if(b.closest('[data-page],[data-pop]'))return;
@@ -1823,6 +1857,16 @@ async function start() {
     const sideName = shell.querySelector<HTMLElement>('.sd-dashboard-sidebar .profile .copy b');
     if (sideName) { if (sideName.textContent !== displayName) sideName.textContent = displayName; sideName.title = displayName; }
     shell.querySelectorAll<HTMLElement>('.avatar').forEach(node => { if (node.textContent !== initial) node.textContent = initial; });
+    const account = shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing) .sd-native-profile');
+    if (account) {
+      const copy = account.querySelector('b')!;
+      const avatar = account.querySelector('.sd-native-profile-avatar')!;
+      const subtitle = account.querySelector<HTMLElement>(':scope > div > span')!;
+      if (copy.textContent !== displayName) copy.textContent = copy.title = displayName;
+      if (avatar.textContent !== initial) avatar.textContent = initial;
+      const label = familyAvailable ? 'Personal account' : profile?.email || 'Personal account';
+      if (subtitle.textContent !== label) subtitle.textContent = subtitle.title = label;
+    }
   };
 
   syncTheme();
@@ -1997,17 +2041,9 @@ async function start() {
             if(!shared?.selected()&&!workspaceSave)showSignatureToast(roots[active],'Cloud settings are read-only in this session.',false,signatureKind('Local preview',false));
           }
         }, familyAvailable, Boolean(stageOwner && !familyVisited(stageOwner.id)));
+        syncHeaderMeta();
         const menu = shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing)');
         if (menu && familyPage && stageOwner) void populateSwitcher(menu, stageOwner.id);
-        const account=shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing) .sd-native-profile');
-        const profile=engine.store.getState().workspace?.profile;
-        const name=account?.querySelector('b');const email=account?.querySelector<HTMLElement>(':scope > div > span');
-        if(name){
-          name.textContent=profile?.name?.trim()||'My Wallet'; name.title=name.textContent;
-          const avatar=account?.querySelector<HTMLElement>('.sd-native-profile-avatar');
-          if (avatar) avatar.textContent = name.textContent.charAt(0).toUpperCase();
-        }
-        if(email){email.textContent=familyAvailable?'Personal account':profile?.email||'Personal account';email.title=email.textContent;}
       }else if (control.closest('.sd-dashboard-sidebar')) clickSource('.sd-dashboard-sidebar .profile');
       else clickSource('.sd-dashboard-header [data-pop="account"]');
     } else if (pop === 'add') {
@@ -2047,11 +2083,7 @@ async function start() {
     const previous = shared.selected()?.id;
     await shared.select(member);
     if (stageInvalidated) return;
-    if (active === 'family-connect' || active === 'settings' || active === 'integrations' || active === 'lending' && !permissions()?.lending) {
-      setActive('dashboard', true, false, 0);
-    } else if (previous !== shared.selected()?.id) {
-      routeScroller(active)?.scrollTo({ top: 0 });
-    }
+    if (shared.selected() && (active === 'settings' || active === 'integrations')) setActive('dashboard', true);
     const selected = shared.selected();
     if (previous !== selected?.id) {
       clearSignatureToast();
@@ -2062,25 +2094,18 @@ async function start() {
   const familyVisited = (id: string) => {
     try { return localStorage.getItem(visitKey(id)) === '1'; } catch { return false; }
   };
-  const applySharedControls = (grants?: FamilyPermissions) => {
-    const state = document.documentElement.dataset;
-    for (const key of ['create', 'edit', 'delete', 'lending'] as const) state[`fc${key[0].toUpperCase()}${key.slice(1)}`] = grants?.[key] ? 'yes' : 'no';
-  };
   refreshShared = () => {
     const member = shared?.selected();
     const grants = permissions();
     document.documentElement.classList.toggle('fc-shared', Boolean(member));
-    applySharedControls(grants);
     if (lastShared !== member?.id) {
       lastShared = member?.id;
+      familyPage?.refreshProfile();
       // Close every detail, selection and form before changing the visible ledger.
       for (const route of ['dashboard', 'records', 'analytics', 'lending'] as const) {
         resetRouteTransient?.(route);
         dismissActivePopovers(roots[route]);
-        routeScroller(route)?.scrollTo({ top: 0 });
       }
-      resetWorkspaceDate();
-      for (const runtime of [dashboard, records, analytics, lending]) runtime.resetAccountView?.();
       const format = shared?.dateFormat() ?? savedDateFormat;
       window.__sdFormatDate = validDateFormat(format) ? iso => formatRecordDate(iso, format) : undefined;
     }
@@ -2095,9 +2120,20 @@ async function start() {
       if (!members.length || !menu.isConnected || menu.classList.contains('is-closing') || stageInvalidated) return;
       const list = document.createElement('section');
       list.className = 'fc-profile-switch';
-      const heading = document.createElement('p');
-      heading.textContent = 'Switch account';
-      list.append(heading);
+      list.id = 'fc-profile-switch-list';
+      list.hidden = true;
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'fc-switch-toggle';
+      toggle.setAttribute('aria-label', 'Switch account');
+      toggle.setAttribute('aria-controls', list.id);
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+      toggle.onclick = () => {
+        list.hidden = !list.hidden;
+        toggle.setAttribute('aria-expanded', String(!list.hidden));
+      };
+      menu.querySelector('.sd-native-profile')?.append(toggle);
       [personalMember(), ...members].forEach((member, index) => {
         const button = document.createElement('button');
         button.type = 'button';
