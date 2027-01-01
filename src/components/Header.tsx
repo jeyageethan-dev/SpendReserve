@@ -25,6 +25,7 @@ import { CalendarDateModal } from './CalendarDateModal';
 
 import { triggerFeedback } from '../lib/haptics';
 import { SpendDeskLogo } from './SpendDeskLogo';
+import { FamilyAccountSwitcher } from './FamilyAccountSwitcher';
 
 interface HeaderProps {
   pageTitle?: string;
@@ -55,6 +56,9 @@ interface HeaderProps {
   onCancelSelection?: () => void;
   onEditSelection?: () => void;
   onDeleteSelection?: () => void;
+  familyActiveOwnerId?: string | null;
+  onSwitchFamilyAccount?: (ownerId: string) => void;
+  onExitFamilyAccount?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -83,6 +87,9 @@ export const Header: React.FC<HeaderProps> = ({
   onCancelSelection,
   onEditSelection,
   onDeleteSelection,
+  familyActiveOwnerId = null,
+  onSwitchFamilyAccount,
+  onExitFamilyAccount,
   pageTitle,
   pageSubtitle,
   showCash = true,
@@ -390,6 +397,14 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                       </div>
                     </button>
+
+                    <FamilyAccountSwitcher
+                      userId={user?.id}
+                      activeOwnerId={familyActiveOwnerId}
+                      onSwitch={onSwitchFamilyAccount || (() => {})}
+                      onExit={onExitFamilyAccount || (() => {})}
+                      onClose={() => setIsProfileOpen(false)}
+                    />
 
                     {/* Settings */}
                     <button
