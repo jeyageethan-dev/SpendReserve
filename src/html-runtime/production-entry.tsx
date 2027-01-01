@@ -68,7 +68,11 @@ async function start() {
     location.replace(authDestination.href);
     return;
   }
-  await mountApprovedWelcome();
+  // No callback/stage marker means this is a normal application visit.
+  // Mount the real React shell directly. Routing every normal visit through the
+  // native auth runtime caused a session -> enterStageShell -> auth-runtime loop
+  // and the repeated welcome/splash flicker.
+  await mountLegacy();
 }
 
 void start();
