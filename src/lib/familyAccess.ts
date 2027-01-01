@@ -1,0 +1,61 @@
+import { getSupabase } from './supabase';
+
+/**
+ * FC12 is deliberately disabled until the read-only account-switching UI and
+ * projection endpoint have passed review. Keeping the flag false by default
+ * prevents a partial connection model from changing the current shell.
+ */
+export const FAMILY_ACCESS_ENABLED =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_FAMILY_ACCESS_ENABLED === 'true';
+
+export type FamilyPermissions = {
+  read: boolean;
+  create: boolean;
+  edit: boolean;
+  delete: boolean;
+  manage_connections: boolean;
+};
+
+export type FamilyConnection = {
+  id: string;
+  owner_id: string;
+  member_id: string;
+  status: 'active' | 'revoked' | 'disconnected';
+  relationship_label?: string | null;
+  display_name?: string | null;
+  permissions: FamilyPermissions;
+  accepted_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+type FamilyAccessResponse<T> = { data?: T; error?: { message?: string } | null };
+
+const invoke = async <T>(body: Record<string, unknown>): Promise<T> => {
+  if (!FAMILY_ACCESS_ENABLED) throw new Error('Family access is not enabled for this workspace.');
+  const { data, error } = await getSupabase().functions.invoke('family-access', { body });
+  if (error) throw error;
+  if (!data || typeof data !== 'object') throw new Error('Family access service returned an invalid response.');
+  const response = data as FamilyAccessResponse<T> & { error?: string };
+  if (response.error) throw new Error(response.error);
+  return response as unknown as T;
+};
+
+export const listFamilyConnections = () =>
+  invoke<{ connections: FamilyConnection[] }>({ action: 'list' });
+
+export const createFamilyInvitation = (
+  email: string,
+  permissions?: Partial<FamilyPermissions>,
+) =>
+  invoke<{
+    invitation: { id: string; invitee_email: string; status: string; permissions: FamilyPermissions; expires_at: string; created_at: string };
+    invite_token: string;
+  }>({ action: 'create_invitation', email, permissions });
+
+export const acceptFamilyInvitation = (inviteToken: string) =>
+  invoke<{ connection: FamilyConnection }>({ action: 'accept_invitation', invite_token: inviteToken });
+
+export const revokeFamilyConnection = (connectionId: string) =>
+  invoke<{ revoked: true }>({ action: 'revoke', connection_id: connectionId });
