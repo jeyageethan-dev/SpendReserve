@@ -407,6 +407,9 @@ const nativeStageDevEntry = {name:'spenddesk-stage-dev-entry',configureServer(se
     if(req.method==='GET'&&req.url==='/'&&['localhost','127.0.0.1','[::1]'].includes(host)){
       res.statusCode=302;res.setHeader('Location','/authentication.html?stage=auth&draft=1&page=signin');res.end();return;
     }
+    if(req.method==='GET'&&/^\/app\/authentication\.html(?:\?|$)/i.test(req.url||'')&&['localhost','127.0.0.1','[::1]'].includes(host)){
+      res.statusCode=302;res.setHeader('Location','/authentication.html?stage=auth&draft=1&page=signin');res.end();return;
+    }
     next();
   });
 }};

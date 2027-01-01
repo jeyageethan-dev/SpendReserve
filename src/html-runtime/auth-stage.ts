@@ -10,7 +10,20 @@ import { resolveWorkspaceAccess } from './stage-release-access';
 
 export const productionWorkspaceBuild = import.meta.env?.MODE === 'production-rollout';
 export const isDraftStage = () => isAuthStage() && (productionWorkspaceBuild&&isCleanWorkspaceUrl(new URL(location.href))||new URLSearchParams(location.search).get('draft') === '1');
-export const isAuthStage = () => productionWorkspaceBuild&&(isCleanWorkspaceUrl(new URL(location.href))||isProductionAuthenticationUrl(new URL(location.href)))||new URLSearchParams(location.search).get('stage') === 'auth';
+const isLocalAuthenticationUrl = (url: URL) => !productionWorkspaceBuild &&
+  (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
+  /\/authentication\.html$/i.test(url.pathname);
+export const isAuthStage = () => {
+  const url = new URL(location.href);
+  const localAuth = isLocalAuthenticationUrl(url);
+  if (localAuth && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker.getRegistrations().then(registrations =>
+      Promise.all(registrations.map(registration => registration.unregister()))
+    ).catch(() => {});
+  }
+  return productionWorkspaceBuild && (isCleanWorkspaceUrl(url) || isProductionAuthenticationUrl(url)) ||
+    localAuth || new URLSearchParams(url.search).get('stage') === 'auth';
+};
 // Public browser key only. RLS, not secrecy of this key, protects user rows.
 let client: SupabaseClient | undefined;
 export const stageClient = () => {
@@ -51,7 +64,16 @@ export async function enterStageShell() {
   location.replace(stageUrl('shell').href);
 }
 export const enterStageAuth = () => location.replace(stageUrl('auth').href);
-export const stageAuthRedirect = (reset = false) => productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('auth', reset).href;
+export const stageAuthRedirect = (reset = false) => {
+  if (productionWorkspaceBuild) return productionWorkspaceRoot;
+  // Keep the local OAuth callback stable so Supabase's redirect allowlist can
+  // match one exact localhost URL. The auth runtime reads the returned code
+  // from the URL and continues into the local stage shell.
+  const url = new URL('./authentication.html', location.origin);
+  url.searchParams.set('stage', 'auth');
+  if (reset) url.searchParams.set('page', 'reset');
+  return url.href;
+};
 export async function stageSignOut() {
   if(productionWorkspaceBuild&&'serviceWorker' in navigator){
     const scope=new URL('/SpendReserve/notifications/',location.origin).href;

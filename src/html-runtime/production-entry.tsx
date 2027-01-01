@@ -19,7 +19,19 @@ async function mountApprovedWelcome() {
 
 async function start() {
   if (!isProductionWorkspaceUrl(here)) {
-    root.textContent = 'This build is configured for the SpendDesk production site.';
+    // The production entry can still be requested by Vite when a local user
+    // opens /app/ directly. Never render the production-only error screen in
+    // development; send the browser to the local authenticated stage instead.
+    const isLocalHost = here.hostname === 'localhost' || here.hostname === '127.0.0.1' || here.hostname === '[::1]';
+    if (isLocalHost) {
+      const localAuth = new URL('../authentication.html', here);
+      localAuth.searchParams.set('stage', 'auth');
+      localAuth.searchParams.set('draft', '1');
+      localAuth.searchParams.set('page', 'signin');
+      location.replace(localAuth.href);
+      return;
+    }
+    root.textContent = 'This build is configured for the SpendReserve production site.';
     return;
   }
   function registerSpendReserveWorker() {

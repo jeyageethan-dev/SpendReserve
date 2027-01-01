@@ -60,6 +60,7 @@ jobs:
           VITE_SPENDDESK_PRODUCTION_INTEGRATIONS: ${{ vars.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS }}
           VITE_RESERVE_PAGES_PATH: SpendReserve
           VITE_WEB_PUSH_PUBLIC_KEY: ${{ vars.VITE_WEB_PUSH_PUBLIC_KEY }}
+          VITE_FAMILY_ACCESS_ENABLED: ${{ vars.VITE_FAMILY_ACCESS_ENABLED }}
         run: npm exec --offline -- vite build --mode production-rollout
       - name: Materialize fresh route entrypoints
         run: |
