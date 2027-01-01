@@ -151,3 +151,18 @@ export type FamilyOverviewMember = {
 
 export const fetchFamilyOverview = () =>
   invoke<{ members: FamilyOverviewMember[]; coverage: { included: number; available: number } }>({ action: 'overview' });
+
+export type FamilyAssistantQuery = 'spending' | 'last_activity' | 'transactions';
+export type FamilyAssistantPeriod = 'today' | 'month';
+
+export const queryFamilyAssistant = (
+  ownerId: string,
+  query: FamilyAssistantQuery,
+  period: FamilyAssistantPeriod = 'month',
+) => invoke<{
+  protocol: 'fc12-sa3-v1';
+  target: { owner_id: string; actor_id: string };
+  query: FamilyAssistantQuery;
+  result: Record<string, unknown>;
+  write_policy: string;
+}>({ action: 'assistant_query', owner_id: ownerId, query, period });
