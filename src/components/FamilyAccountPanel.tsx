@@ -5,6 +5,10 @@ import {
   FamilyConnection,
   listFamilyConnections,
   createFamilyInvitation,
+  createFamilyConnectionRequest,
+  listFamilyConnectionRequests,
+  decideFamilyConnectionRequest,
+  type FamilyConnectionRequest,
 } from '../lib/familyAccess';
 
 type Props = {
@@ -26,12 +30,18 @@ export const FamilyAccountPanel: React.FC<Props> = ({
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteLink, setInviteLink] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [requestEmail, setRequestEmail] = useState('');
+  const [requesting, setRequesting] = useState(false);
+  const [requests, setRequests] = useState<FamilyConnectionRequest[]>([]);
 
   useEffect(() => {
     if (!FAMILY_ACCESS_ENABLED || !currentUserId) return;
     setLoading(true);
-    void listFamilyConnections()
-      .then((result) => setConnections(result.connections || []))
+    void Promise.all([listFamilyConnections(), listFamilyConnectionRequests()])
+      .then(([connectionResult, requestResult]) => {
+        setConnections(connectionResult.connections || []);
+        setRequests(requestResult.requests || []);
+      })
       .catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load connected accounts.'))
       .finally(() => setLoading(false));
   }, [currentUserId]);
@@ -41,6 +51,35 @@ export const FamilyAccountPanel: React.FC<Props> = ({
   const activeConnections = connections.filter((connection) => connection.status === 'active');
   const sharedWithMe = activeConnections.filter((connection) => connection.member_id === currentUserId);
   const sharedByMe = activeConnections.filter((connection) => connection.owner_id === currentUserId);
+  const submitRequest = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!requestEmail.trim() || requesting) return;
+    setRequesting(true);
+    setError('');
+    try {
+      const result = await createFamilyConnectionRequest(null, undefined, undefined, requestEmail.trim());
+      setRequests((current) => [result.request, ...current]);
+      setRequestEmail('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not send connection request.');
+    } finally {
+      setRequesting(false);
+    }
+  };
+
+  const decideRequest = async (requestId: string, decision: 'approve' | 'decline') => {
+    try {
+      await decideFamilyConnectionRequest(requestId, decision);
+      setRequests((current) => current.map((request) => request.id === requestId ? { ...request, status: decision === 'approve' ? 'approved' : 'declined' } : request));
+      if (decision === 'approve') {
+        const result = await listFamilyConnections();
+        setConnections(result.connections || []);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not update connection request.');
+    }
+  };
+
   const submitInvitation = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!inviteEmail.trim() || submitting) return;
@@ -85,6 +124,24 @@ export const FamilyAccountPanel: React.FC<Props> = ({
       {!loading && !error && sharedWithMe.length === 0 && sharedByMe.length === 0 && (
         <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">No connected accounts yet.</p>
       )}
+
+      {requests.filter((request) => request.owner_id === currentUserId && request.status === 'pending').map((request) => (
+        <div key={request.id} className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
+          <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">Connection request awaiting your approval</p>
+          <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">Requested read-only access.</p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" onClick={() => void decideRequest(request.id, 'approve')} className="rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white">Approve</button>
+            <button type="button" onClick={() => void decideRequest(request.id, 'decline')} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">Decline</button>
+          </div>
+        </div>
+      ))}
+
+      <form onSubmit={submitRequest} className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <input type="email" value={requestEmail} onChange={(event) => setRequestEmail(event.target.value)} placeholder="request access from owner email" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950" aria-label="Owner email for connection request" />
+        <button type="submit" disabled={!requestEmail.trim() || requesting} className="rounded-xl border border-emerald-700 px-3 py-2 text-sm font-semibold text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-200">
+          {requesting ? 'Sending…' : 'Request access'}
+        </button>
+      </form>
 
       <form onSubmit={submitInvitation} className="mt-4 flex flex-col gap-2 sm:flex-row">
         <input
