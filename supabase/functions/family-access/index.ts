@@ -96,20 +96,24 @@ Deno.serve(async (req) => {
         return json({ error: 'Sign in with the invited email address to accept this invitation.' }, 403);
       }
 
+      const acceptedAt = new Date().toISOString();
+      const { data: claimedInvite, error: claimError } = await admin.from('family_invitations')
+        .update({ status: 'accepted', accepted_by: user.id, accepted_at: acceptedAt })
+        .eq('id', invitation.id).eq('status', 'pending')
+        .select('id').maybeSingle();
+      if (claimError) throw claimError;
+      if (!claimedInvite) return json({ error: 'This invitation has already been used.' }, 409);
+
       const { data: connection, error: connectionError } = await admin.from('family_connections').upsert({
         owner_id: invitation.owner_id,
         member_id: user.id,
         status: 'active',
         permissions: invitation.permissions || permissionDefaults,
         invited_by: invitation.owner_id,
-        accepted_at: new Date().toISOString(),
+        accepted_at: acceptedAt,
       }, { onConflict: 'owner_id,member_id' })
         .select('id,owner_id,member_id,status,permissions,accepted_at,created_at,updated_at').single();
       if (connectionError) throw connectionError;
-
-      await admin.from('family_invitations').update({
-        status: 'accepted', accepted_by: user.id, accepted_at: new Date().toISOString(),
-      }).eq('id', invitation.id).eq('status', 'pending');
       await admin.from('family_audit_events').insert({
         owner_id: invitation.owner_id, actor_id: user.id, connection_id: connection.id,
         action: 'invitation_accepted', resource_type: 'family_connection', resource_id: connection.id,
