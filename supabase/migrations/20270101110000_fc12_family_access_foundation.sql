@@ -146,6 +146,6 @@ using (owner_id = auth.uid() or actor_id = auth.uid());
 revoke all on public.family_invitations from anon;
 revoke all on public.family_connections from anon;
 revoke all on public.family_audit_events from anon;
-grant select, insert, update, delete on public.family_invitations to authenticated;
-grant select, insert, update, delete on public.family_connections to authenticated;
+grant select on public.family_invitations to authenticated;
+grant select on public.family_connections to authenticated;
 grant select on public.family_audit_events to authenticated;
