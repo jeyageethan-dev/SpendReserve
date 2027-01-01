@@ -903,6 +903,26 @@ export default function App() {
     }
   }, [currentUserEmail, familySwitchLoading, showNotification]);
 
+  useEffect(() => {
+    if (!FAMILY_ACCESS_ENABLED || !familyActiveOwnerId) return;
+    let disposed = false;
+    const verify = async () => {
+      try {
+        await fetchFamilyProjection(familyActiveOwnerId);
+      } catch (error) {
+        if (disposed) return;
+        restoreOwnWorkspaceAfterFamilyView();
+        showNotification(error instanceof Error ? 'Access to this account was revoked.' : 'Connected account is no longer available.', 'info');
+      }
+    };
+    void verify();
+    const timer = window.setInterval(() => void verify(), 30_000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [familyActiveOwnerId, restoreOwnWorkspaceAfterFamilyView, showNotification]);
+
   const currentStorageScope = currentUserEmail || 'guest';
   const [loadedStorageScope, setLoadedStorageScope] = useState<string>('');
   const isPendingSignedOutReplay = Boolean(
