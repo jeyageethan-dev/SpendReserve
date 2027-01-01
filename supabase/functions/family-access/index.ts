@@ -436,6 +436,73 @@ Deno.serve(async (req) => {
       });
     }
 
+    if (action === 'assistant_query') {
+      // SA3 compatibility contract: read-only, structured and target-account
+      // aware. The browser never supplies a role or permission decision.
+      const targetOwnerId = typeof body.owner_id === 'string' ? body.owner_id : '';
+      const query = body.query === 'spending' || body.query === 'last_activity' || body.query === 'transactions' ? body.query : '';
+      const period = body.period === 'today' || body.period === 'month' ? body.period : 'month';
+      if (!targetOwnerId || !query) return json({ error: 'Owner and supported query are required.' }, 400);
+
+      let connectionId: string | null = null;
+      if (targetOwnerId !== user.id) {
+        const { data: connection, error: connectionError } = await admin.from('family_connections')
+          .select('id,permissions,status').eq('owner_id', targetOwnerId)
+          .eq('member_id', user.id).eq('status', 'active').maybeSingle();
+        if (connectionError) throw connectionError;
+        if (!connection || connection.permissions?.read !== true || connection.permissions?.dashboard !== true) {
+          return json({ error: 'This account is not authorized for assistant queries.' }, 403);
+        }
+        connectionId = connection.id;
+      }
+
+      const { data: row, error: workspaceError } = await admin.from('user_workspaces')
+        .select('workspace').eq('user_id', targetOwnerId).maybeSingle();
+      if (workspaceError) throw workspaceError;
+      const workspace = row?.workspace && typeof row.workspace === 'object' ? row.workspace as Record<string, unknown> : {};
+      const transactions = Array.isArray(workspace.transactions) ? workspace.transactions as Record<string, unknown>[] : [];
+      const now = new Date();
+      const today = now.toISOString().slice(0, 10);
+      const month = today.slice(0, 7);
+      const inPeriod = (transaction: Record<string, unknown>) => {
+        if (typeof transaction.date !== 'string') return false;
+        return period === 'today' ? transaction.date === today : transaction.date.startsWith(month);
+      };
+      const expenses = transactions.filter((transaction) =>
+        inPeriod(transaction) && (transaction.type === 'cash_expense' || transaction.type === 'card_expense' || transaction.type === 'expense')
+      );
+      const safeRecent = transactions
+        .filter((transaction) => typeof transaction.createdAt === 'number')
+        .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
+        .slice(0, 5)
+        .map((transaction) => ({
+          id: transaction.id,
+          date: transaction.date,
+          time: transaction.time,
+          amount: Number(transaction.amount) || 0,
+          category: transaction.category || 'Other',
+          paymentMethod: transaction.paymentMethod || null,
+          type: transaction.type,
+        }));
+      const result = query === 'spending'
+        ? { total: expenses.reduce((sum, transaction) => sum + (Number(transaction.amount) || 0), 0), currency: workspace.currency || 'LKR', period }
+        : query === 'last_activity'
+          ? { activity: safeRecent[0] || null }
+          : { transactions: safeRecent, count: transactions.length };
+      await admin.from('family_audit_events').insert({
+        owner_id: targetOwnerId, actor_id: user.id, connection_id: connectionId,
+        action: 'assistant_query', resource_type: 'family_assistant',
+        metadata: { query, period, result_shape: query },
+      });
+      return json({
+        protocol: 'fc12-sa3-v1',
+        target: { owner_id: targetOwnerId, actor_id: user.id },
+        query,
+        result,
+        write_policy: 'Read queries only. Any financial write must use delegated_transaction after explicit target and amount confirmation.',
+      });
+    }
+
     if (action === 'revoke') {
       const connectionId = typeof body.connection_id === 'string' ? body.connection_id : '';
       if (!connectionId) return json({ error: 'Connection id is required.' }, 400);
