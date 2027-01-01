@@ -1,7 +1,8 @@
 // The production workspace follows the currently active GitHub Pages project.
 // Keep auth redirects and the clean /app route on the same origin after the
 // repository was recovered under the jeyageethan-dev account.
-export const productionWorkspaceRoot = 'https://jeyageethan-dev.github.io/SpendReserve/';
+const previewWorkspaceRoot = (import.meta.env.VITE_FC12_PREVIEW_ROOT || '').trim();
+export const productionWorkspaceRoot = previewWorkspaceRoot || 'https://jeyageethan-dev.github.io/SpendReserve/';
 export const productionSupabaseUrl = 'https://nlomzcogrzaejbwnhmjx.supabase.co';
 export const productionSupabaseKey = 'sb_publishable_uuEEz0Pmx_1t9Z7_VHHJeQ_vgF5LHm2';
 
