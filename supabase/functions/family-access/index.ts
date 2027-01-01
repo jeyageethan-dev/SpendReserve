@@ -242,6 +242,25 @@ Deno.serve(async (req) => {
         .select('workspace,updated_at').eq('user_id', targetOwnerId).maybeSingle();
       if (workspaceError) throw workspaceError;
       const current = row?.workspace && typeof row.workspace === 'object' ? row.workspace as Record<string, unknown> : {};
+      if (priorAudit) {
+        return json({
+          duplicate: true,
+          operation,
+          transaction_id: (priorAudit.metadata && typeof priorAudit.metadata === 'object' ? (priorAudit.metadata as Record<string, unknown>).transaction_id : body.transaction_id) || null,
+          owner_id: targetOwnerId,
+          updated_at: row?.updated_at || null,
+          workspace: {
+            version: current.version, updatedAt: current.updatedAt,
+            transactions: Array.isArray(current.transactions) ? current.transactions : [],
+            lendItems: Array.isArray(current.lendItems) ? current.lendItems : [],
+            categories: Array.isArray(current.categories) ? current.categories : [],
+            budgetConfig: current.budgetConfig || null, currency: current.currency || 'LKR',
+            dateFormat: current.dateFormat || 'DD/MM/YYYY',
+            profile: current.profile && typeof current.profile === 'object'
+              ? { name: (current.profile as Record<string, unknown>).name || '' } : { name: '' },
+          },
+        });
+      }
       const currentRevision = Number(current.updatedAt || 0);
       if (currentRevision !== expectedUpdatedAt) {
         return json({ error: 'The account changed while you were editing. Refresh and try again.', code: 'REVISION_CONFLICT' }, 409);
@@ -293,7 +312,7 @@ Deno.serve(async (req) => {
       const { error: auditError } = await admin.from('family_audit_events').insert({
         owner_id: targetOwnerId, actor_id: user.id, connection_id: connection.id,
         action: 'delegated_transaction', resource_type: 'transaction', resource_id: transactionId,
-        metadata: { request_id: requestId, operation, previous_updated_at: currentRevision },
+        metadata: { request_id: requestId, operation, transaction_id: transactionId, previous_updated_at: currentRevision },
       });
       if (auditError) throw auditError;
 
