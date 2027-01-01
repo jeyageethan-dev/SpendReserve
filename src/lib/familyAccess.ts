@@ -57,3 +57,22 @@ export const acceptFamilyInvitation = (inviteToken: string) =>
 
 export const revokeFamilyConnection = (connectionId: string) =>
   invoke<{ revoked: true }>({ action: 'revoke', connection_id: connectionId });
+
+export type FamilyProjection = {
+  owner_id: string;
+  updated_at: string | null;
+  workspace: {
+    version?: number;
+    updatedAt?: number;
+    transactions: unknown[];
+    lendItems: unknown[];
+    categories: unknown[];
+    budgetConfig: unknown;
+    currency: string;
+    dateFormat: string;
+    profile: { name: string };
+  };
+};
+
+export const fetchFamilyProjection = (ownerId: string) =>
+  invoke<FamilyProjection>({ action: 'projection', owner_id: ownerId });
