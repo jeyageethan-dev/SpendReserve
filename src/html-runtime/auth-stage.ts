@@ -53,6 +53,10 @@ export function stageUrl(page: 'auth' | 'shell', reset = false) {
   if (reset) url.searchParams.set('page', 'reset');
   return url;
 }
+const notificationReturnKey = 'spendreserve:notification-return';
+const notificationRequestId = (value: string | null) =>
+  value && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : null;
+
 // Production authentication returns through the owner-verified root router.
 export async function enterStageShell() {
   if (!cleanWorkspaceBuild) { location.replace(stageUrl('shell').href); return; }
@@ -62,9 +66,35 @@ export async function enterStageShell() {
   // The app shell has its own verified workspace loader and CAS-save fallback.
   // Do not send a valid session to the legacy/blank route just because an
   // optional rollout capability probe is temporarily unavailable.
-  location.replace(stageUrl('shell').href);
+  const destination = stageUrl('shell');
+  try {
+    const saved = sessionStorage.getItem(notificationReturnKey);
+    sessionStorage.removeItem(notificationReturnKey);
+    if (saved) {
+      const { expires, request } = JSON.parse(saved);
+      if (Number.isFinite(expires) && Date.now() < expires) {
+        destination.searchParams.set('route', 'settings');
+        destination.searchParams.set('sub', 'inbox');
+        const id = notificationRequestId(typeof request === 'string' ? request : null);
+        if (id) destination.searchParams.set('request', id);
+      }
+    }
+  } catch { /* Sign-in can continue if session storage is unavailable. */ }
+  location.replace(destination.href);
 }
-export const enterStageAuth = () => location.replace(stageUrl('auth').href);
+export function enterStageAuth(rememberInbox = false) {
+  if (rememberInbox && cleanWorkspaceBuild) {
+    const params = new URL(location.href).searchParams;
+    if (params.get('route') === 'settings' && params.get('sub') === 'inbox') {
+      try {
+        sessionStorage.setItem(notificationReturnKey, JSON.stringify({
+          expires: Date.now() + 20 * 60_000, request: notificationRequestId(params.get('request')),
+        }));
+      } catch { /* Sign-in can continue if session storage is unavailable. */ }
+    }
+  }
+  location.replace(stageUrl('auth').href);
+}
 export const stageAuthRedirect = (reset = false) => productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('auth', reset).href;
 export async function stageSignOut() {
   if(productionWorkspaceBuild&&'serviceWorker' in navigator){

@@ -1,5 +1,6 @@
 """Serve the production bundle and forward every authenticated call to loopback."""
 import json
+from datetime import date, timedelta
 from uuid import uuid4
 import mimetypes
 import os
@@ -135,10 +136,22 @@ with sync_playwright() as playwright:
     expect(family.get_by_role('button', name='Switch account')).to_be_visible()
     expect(page.locator('dialog[open]')).to_have_count(0)
     capture(page, 'desktop-light')
+    profile(page)
+    expect(page.get_by_role('button', name='Sign out')).to_be_visible()
+    profile(page)
     family.get_by_role('button', name='Connection request', exact=False).click()
-    expect(family.get_by_role('button', name='Accept', exact=True).first).to_be_visible()
+    expect(inbox.get_by_role('button', name='Accept', exact=True).first).to_be_visible()
     capture(page, 'desktop-incoming')
-    family.get_by_role('button', name='Back', exact=True).click()
+    accept_rect = inbox.get_by_role('button', name='Accept', exact=True).first.bounding_box()
+    decline_rect = inbox.get_by_role('button', name='Decline', exact=True).first.bounding_box()
+    assert abs(accept_rect['y'] - decline_rect['y']) <= 1, 'Notification actions should be side by side'
+    assert abs(accept_rect['width'] - decline_rect['width']) <= 1, 'Notification actions should be equal width'
+    inbox.get_by_role('button', name='Accept', exact=True).first.click()
+    expect(page.get_by_role('dialog', name='Review access')).to_be_visible()
+    assert 'route=settings&sub=inbox' in page.url
+    page.get_by_role('dialog', name='Review access').get_by_role('button', name='Close').click()
+    page.evaluate('history.back()')
+    expect(family.get_by_role('heading', name='Family Connect')).to_be_visible()
     family.get_by_role('button', name='Connect', exact=True).click()
     dialog = page.get_by_role('dialog', name='Connect account')
     expect(dialog.get_by_role('button', name='Continue request')).to_be_disabled()
@@ -156,7 +169,8 @@ with sync_playwright() as playwright:
     family.get_by_role('button', name='Switch account').click()
     expect(page.locator('#ns-dashboard').get_by_text('FC12 owner cash', exact=True)).to_be_visible()
     expect(page.locator('#ns-dashboard').get_by_text('FC12 member cash', exact=True)).to_have_count(0)
-    expect(page.locator('.fc-shared-indicator')).to_contain_text('Shared account')
+    expect(page.locator('html')).to_have_class(__import__('re').compile('fc-shared'))
+    expect(page.locator('.fc-shared-indicator')).to_have_count(0)
     lending = page.locator('#native-shell [data-page="Lend & Borrow"]:visible').first
     expect(lending).to_be_visible()
     lending.click()
@@ -178,7 +192,10 @@ with sync_playwright() as playwright:
     expect(page.locator('#ns-records').get_by_role('button', name=expense_note, exact=False)).to_be_visible()
     page.locator('#native-shell [data-page="Analytics"]:visible').first.click()
     expect(page.locator('#ns-analytics')).to_be_visible()
-    page.get_by_role('button', name='Return to personal').click()
+    profile(page)
+    switcher = page.locator('.fc-profile-switch')
+    expect(switcher).to_be_visible()
+    switcher.get_by_role('button', name='FC12 member Personal').click()
     page.locator('#native-shell [data-page="Dashboard"]:visible').first.click()
     expect(page.locator('#ns-dashboard').get_by_text('FC12 member cash', exact=True)).to_be_visible()
     assert not page.locator('#ns-dashboard').get_by_text(expense_note, exact=True).count()
@@ -254,4 +271,37 @@ with sync_playwright() as playwright:
     capture(page, 'desktop-shared-lending')
     context.close()
     print('PASS explicit lending permission opens the shared read-only route')
+    yesterday = {**original['transactions'][0], 'id': str(uuid4()), 'type': 'cash_added',
+                 'amount': 120, 'paymentMethod': 'Cash', 'date': (date.today() - timedelta(days=1)).isoformat()}
+    renamed = {**updated, 'updatedAt': updated['updatedAt'] + 1,
+               'profile': {**updated['profile'], 'name': 'Updated profile name'},
+               'transactions': [*updated['transactions'], yesterday]}
+    with urlopen(Request(local + '/rest/v1/rpc/spenddesk_compare_save_v203',
+                         data=json.dumps({'p_user_id': owner_id, 'p_expected': updated, 'p_next': renamed}).encode(),
+                         headers=owner_headers), timeout=5) as response:
+        assert json.load(response) == 'saved'
+    assert api_request('member', 'directory')['names'][owner_id] == 'Updated profile name'
+    context, page = page_for(browser, 'owner', 1400, 1040, 'light')
+    page.goto(app + '?route=family-connect', wait_until='networkidle')
+    expect(page.locator('#ns-family-connect .fc-personal').first.get_by_role('heading', name='Updated profile name')).to_be_visible()
+    profile(page)
+    expect(page.locator('#native-shell .sd-native-profile').get_by_text('Updated profile name', exact=True)).to_be_visible()
+    profile(page)
+    page.locator('#native-shell [data-page="Dashboard"]:visible').first.click()
+    carry = page.get_by_role('dialog', name='Continue yesterday’s balance?')
+    expect(carry).to_be_visible()
+    carry.get_by_role('button', name='Not now').click()
+    expect(carry).to_be_hidden()
+    context.close()
+    print('PASS saved profile name across account surfaces and yesterday carry prompt on Dashboard return')
+    context, page = page_for(browser, 'member', 390, 844, 'light')
+    page.goto(app + '?route=settings&sub=inbox', wait_until='networkidle')
+    request_card = page.locator('#sr-inbox article').filter(has_text='FC13 onboarding requested access')
+    request_card.get_by_role('button', name='Accept').click()
+    page.get_by_role('dialog', name='Review access').get_by_role('button', name='Accept connection').click()
+    expect(page.locator('.sd109-toast-message')).to_have_text('Connection accepted.')
+    expect(request_card.get_by_role('button', name='Accept')).to_have_count(0)
+    assert 'route=settings&sub=inbox' in page.url
+    context.close()
+    print('PASS mobile invitation acceptance stays in Notification history')
     browser.close()

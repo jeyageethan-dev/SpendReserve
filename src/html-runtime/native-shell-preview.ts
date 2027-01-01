@@ -80,8 +80,8 @@ const navLabelByRoute: Record<Route, string> = {
   integrations: 'Google Sheets',
   settings: 'Settings',
 };
-let syncFamilyRoute: ((route: Route, tab: string | null, id: string | null) => void) | undefined;
-let canNavigate: ((route: Route) => boolean) | undefined;
+let syncFamilyRoute: ((route: Route) => void) | undefined;
+let canNavigate: ((route: Route, sub?: string | null) => boolean) | undefined;
 let active: Route = 'dashboard';
 let lastNonSettingsRoute: Route = 'dashboard';
 let syncShellSubpage: (() => void) | null = null;
@@ -181,7 +181,7 @@ function syncBottomSignatureNav() {
 let routeMotionTimer=0;
 let restoreNativeLocation:(route:Route,sub:string|null,reset?:boolean)=>void;
 function setActive(next: Route, push = false, fromSettings = false, restoreScroll?: number, service?:string) {
-  if (canNavigate && !canNavigate(next)) return;
+  if (canNavigate && !canNavigate(next, service)) return;
   const routeChanged=next!==active;
   if (routeChanged) {
     const outgoingScroll = currentRouteScroll(active);
@@ -208,7 +208,7 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
   } else {
     integrationsFromSettings = false;
   }
-  if(service)restoreNativeLocation('integrations',service,true);
+  if(service && next === 'integrations')restoreNativeLocation('integrations',service,true);
   Object.entries(roots).forEach(([route, root]) => {
     root.classList.toggle('is-active', route === next);
     root.classList.toggle('ns-from-settings', route === 'integrations' && next === 'integrations' && integrationsFromSettings);
@@ -237,18 +237,14 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
     const url = new URL(location.href);
     if(cleanWorkspaceBuild&&next==='dashboard')url.searchParams.delete('route');else url.searchParams.set('route', next);
     url.searchParams.delete('request');
-    const [tab, request] = service?.split(':') ?? [];
-    if (next === 'family-connect' && tab) url.searchParams.set('sub', tab);
+    if (next === 'settings' && service === 'inbox') url.searchParams.set('sub', 'inbox');
     else url.searchParams.delete('sub');
-    if (next === 'family-connect' && request) url.searchParams.set('request', request);
     if (next === 'integrations' && integrationsFromSettings) url.searchParams.set('from', 'settings');
     else url.searchParams.delete('from');
     history.pushState({ route: next, fcFrom: next === 'family-connect' && routeChanged, subDepth: 0, scroll: currentRouteScroll(next), fromSettings: next === 'integrations' && integrationsFromSettings }, '', url);
   }
-  if (routeChanged || next === 'family-connect') {
-    const params = new URL(location.href).searchParams;
-    syncFamilyRoute?.(next, params.get('sub'), params.get('request'));
-  }
+  if (routeChanged || next === 'family-connect') syncFamilyRoute?.(next);
+  if (routeChanged && next === 'dashboard') requestAnimationFrame(() => window.dispatchEvent(new Event('spenddesk:offer-daily-carry')));
   syncShellSubpage?.();
   syncBottomSignatureNav();
   const destinationScroll = restoreScroll ?? currentRouteScroll(next);
@@ -327,9 +323,10 @@ async function start() {
   const refreshAfterAccessEnded = () => showSignatureToast(roots[active], 'Access to the shared account has ended.', false, 'warning');
   let workingInvite = false;
   let familyAvailable = FAMILY_ACCESS_ENABLED && cleanWorkspaceBuild && !productionWorkspaceBuild;
-  const openConnectedAccounts = async (tab?: 'incoming', id?: string) => {
+  let openNotificationHistory: () => void;
+  const openConnectedAccounts = async () => {
     if (!stageOwner || stageInvalidated || !familyAvailable) return;
-    setActive('family-connect', true, false, undefined, id ? `incoming:${id}` : tab);
+    setActive('family-connect', true);
   };
   const acceptNativeFamilyInvitation = async () => {
     if (workingInvite || stageInvalidated || !stageOwner || !familyAvailable || !cleanWorkspaceBuild) return;
@@ -364,9 +361,9 @@ async function start() {
     const url=new URL(location.href);url.searchParams.delete('demo');url.searchParams.delete('add');
     if(cleanWorkspaceBuild){url.pathname=new URL('app/',workspaceRoot()).pathname;url.searchParams.delete('stage');url.searchParams.delete('draft');if(url.searchParams.get('route')==='dashboard')url.searchParams.delete('route');}
     history.replaceState(history.state,'',url);
-    const invalidate=()=>{stageInvalidated=true;familyPage?.dispose();shared?.dispose();autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth();};
+    const invalidate=(rememberInbox=false)=>{stageInvalidated=true;familyPage?.dispose();shared?.dispose();autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth(rememberInbox);};
     const loaded=await loadStageWorkspace(invalidate);
-    if(!loaded){invalidate();return;}
+    if(!loaded){invalidate(true);return;}
     disposeStage=loaded.dispose;stageOwner=loaded.user;stageRemoteBase=loaded;
     // Keep a verified session usable when its cloud row is temporarily
     // unreadable, but never allow a degraded empty snapshot to overwrite the
@@ -530,9 +527,17 @@ async function start() {
   }
   const settings = await mountSettingsRuntime({
     familyNotifications: {
-      pending: async () => !familyAvailable || !stageOwner ? [] : (await getFamilyDirectory()).requests
+      pending: async () => !FAMILY_ACCESS_ENABLED || !stageOwner ? [] : (await getFamilyDirectory()).requests
         .filter(request => request.status === 'pending' && requestSender(request) !== stageOwner?.id).map(request => request.id),
-      open: id => { if (!familyAvailable) return false; void openConnectedAccounts('incoming', id); return true; },
+      accept: async id => {
+        const user = stageOwner;
+        if (!FAMILY_ACCESS_ENABLED || !user || stageInvalidated) return false;
+        const directory = await getFamilyDirectory();
+        const request = directory.requests.find(row => row.id === id && row.status === 'pending' && requestSender(row) !== user.id);
+        if (!request || stageInvalidated) throw Error('This request is no longer pending.');
+        const { reviewFamilyRequest } = await import('./family-connect-page');
+        return reviewFamilyRequest(request, directory.names[requestSender(request)] || 'A family member');
+      },
       decline: async id => { await respondToFamilyRequest(id, 'decline'); },
     },
     clearDevice: async()=>{
@@ -599,7 +604,7 @@ async function start() {
     // paths are deliberately unavailable until revision-safe persistence.
     shell.addEventListener('click',event=>{
       const target=event.target as Element;
-      if(!target.closest('.sr-bell,[data-page],[data-pop="account"],[data-pop="sync"],.sd-native-header-pop,.sd-auth-stage-bar,.ns-subpage-back,.fc-shared-indicator')&&!(draft&&target.closest('[data-pop="calendar"],[data-pop="add"]'))){event.preventDefault();event.stopImmediatePropagation();}
+      if(!target.closest('.sr-bell,[data-page],[data-pop="account"],[data-pop="sync"],.sd-native-header-pop,.sd-auth-stage-bar,.ns-subpage-back')&&!(draft&&target.closest('[data-pop="calendar"],[data-pop="add"]'))){event.preventDefault();event.stopImmediatePropagation();}
     },true);
     // Sync is a status/recovery surface, not an integration menu. The QA-only
     // diagnostics are opt-in; native page actions reuse the same checked handlers.
@@ -1801,6 +1806,7 @@ async function start() {
     }
   };
 
+  let lastProfileName: string | undefined;
   const syncHeaderMeta = () => {
     const sourceDate = roots.dashboard.querySelector('.sd-dashboard-header [data-pop="calendar"] .dateword')?.textContent;
     const shellDate = shell.querySelector('.sd-dashboard-header [data-pop="calendar"] .dateword');
@@ -1812,6 +1818,7 @@ async function start() {
     if(stage){const syncButton=shell.querySelector<HTMLElement>('[data-pop="sync"]');const label=draft?stageSyncLabel():'Read only';if(shellSync&&shellSync.textContent!==label)shellSync.textContent=label;syncButton?.setAttribute('aria-label',!draft?'Read-only cloud preview':workspaceSave?'Automatic cloud sync':'Local staging · cloud upload disabled');syncButton?.setAttribute('title',!draft?'Read-only cloud preview':workspaceSave?'Automatic cloud sync':'Local staging · cloud upload disabled');}
     const profile = engine.store.getState().workspace?.profile;
     const displayName = profile?.name?.trim() || 'My Wallet';
+    if (lastProfileName !== displayName) { lastProfileName = displayName; familyPage?.refreshProfile(); }
     const initial = displayName.charAt(0).toUpperCase() || 'M';
     const sideName = shell.querySelector<HTMLElement>('.sd-dashboard-sidebar .profile .copy b');
     if (sideName) { if (sideName.textContent !== displayName) sideName.textContent = displayName; sideName.title = displayName; }
@@ -1891,18 +1898,20 @@ async function start() {
     closeSharedHeaderPopovers(roots[active]);
   }, true);
 
+  openNotificationHistory = () => {
+    if (active === 'settings' && window.__spendDeskSettingsC1?.snapshot().page === 'inbox') return;
+    setActive('settings', true, false, undefined, 'inbox');
+    restoreNativeLocation('settings', 'inbox');
+    history.replaceState({ ...history.state, route: 'settings', sub: 'inbox', fromBell: true }, '', location.href);
+  };
+
   shell.addEventListener('click', event => {
     const target = event.target as HTMLElement;
     // Menu buttons own their own click events; do not dismiss them at shell capture.
-    if(stage && target.closest('.sd-native-header-pop,.sd-auth-stage-bar,.fc-shared-indicator'))return;
+    if(stage && target.closest('.sd-native-header-pop,.sd-auth-stage-bar'))return;
     if(bell.contains(target)){
       event.preventDefault();event.stopPropagation();
-      if (shared?.selected() && familyAvailable) { void openConnectedAccounts('incoming'); return; }
-      if(active==='settings'&&window.__spendDeskSettingsC1?.snapshot().page==='inbox')return;
-      setActive('settings',true);
-      restoreNativeLocation('settings','inbox');
-      const url=new URL(location.href);url.searchParams.set('route','settings');url.searchParams.set('sub','inbox');
-      history.replaceState({...history.state,route:'settings',sub:'inbox',fromBell:true},'',url);
+      openNotificationHistory();
       return;
     }
     const subBack = target.closest<HTMLElement>('.ns-subpage-back');
@@ -1992,8 +2001,12 @@ async function start() {
         if (menu && familyPage && stageOwner) void populateSwitcher(menu, stageOwner.id);
         const account=shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing) .sd-native-profile');
         const profile=engine.store.getState().workspace?.profile;
-        const name=account?.querySelector('b');const email=account?.querySelector('span');
-        if(name){name.textContent=profile?.name?.trim()||'My Wallet';name.title=name.textContent;}
+        const name=account?.querySelector('b');const email=account?.querySelector<HTMLElement>(':scope > div > span');
+        if(name){
+          name.textContent=profile?.name?.trim()||'My Wallet'; name.title=name.textContent;
+          const avatar=account?.querySelector<HTMLElement>('.sd-native-profile-avatar');
+          if (avatar) avatar.textContent = name.textContent.charAt(0).toUpperCase();
+        }
         if(email){email.textContent=familyAvailable?'Personal account':profile?.email||'Personal account';email.title=email.textContent;}
       }else if (control.closest('.sd-dashboard-sidebar')) clickSource('.sd-dashboard-sidebar .profile');
       else clickSource('.sd-dashboard-header [data-pop="account"]');
@@ -2049,18 +2062,6 @@ async function start() {
   const familyVisited = (id: string) => {
     try { return localStorage.getItem(visitKey(id)) === '1'; } catch { return false; }
   };
-  const indicator = document.createElement('div');
-  indicator.className = 'fc-shared-indicator fc-theme';
-  indicator.hidden = true;
-  const indicatorLabel = document.createElement('span');
-  indicatorLabel.setAttribute('role', 'status');
-  const returnToPersonal = document.createElement('button');
-  returnToPersonal.type = 'button';
-  returnToPersonal.textContent = 'Return to personal';
-  returnToPersonal.onclick = () => void selectFamilyWorkspace(personalMember()).catch(error =>
-    showSignatureToast(roots[active], error instanceof FamilyAccessError && error.status === 403 ? 'Access denied' : error instanceof Error ? error.message : 'Could not switch account.', false, 'warning'));
-  indicator.append(indicatorLabel, returnToPersonal);
-  shell.append(indicator);
   const applySharedControls = (grants?: FamilyPermissions) => {
     const state = document.documentElement.dataset;
     for (const key of ['create', 'edit', 'delete', 'lending'] as const) state[`fc${key[0].toUpperCase()}${key.slice(1)}`] = grants?.[key] ? 'yes' : 'no';
@@ -2068,8 +2069,6 @@ async function start() {
   refreshShared = () => {
     const member = shared?.selected();
     const grants = permissions();
-    indicator.hidden = !member;
-    indicatorLabel.textContent = member ? `${member.name} · Shared account · ${permissionSummary(grants)}` : '';
     document.documentElement.classList.toggle('fc-shared', Boolean(member));
     applySharedControls(grants);
     if (lastShared !== member?.id) {
@@ -2140,20 +2139,21 @@ async function start() {
       const { mountFamilyConnect } = await import('./family-connect-page');
       if (stageInvalidated) return;
       familyPage = mountFamilyConnect(familyRoute, {
-        actorId: stageOwner.id, actorName: personalMember().name, actorEmail: stageOwner.email,
+        actorId: stageOwner.id, actorName: () => personalMember().name, actorEmail: stageOwner.email,
+        openHistory: () => openNotificationHistory(),
         back: () => history.state?.route === 'family-connect' && history.state?.fcFrom ? history.back() : setActive(lastNonSettingsRoute, true),
         switchAccount: selectFamilyWorkspace, selected: () => shared?.selected()?.id,
         visited: () => { try { localStorage.setItem(visitKey(stageOwner!.id), '1'); } catch {} },
       });
-      syncFamilyRoute = (route, tab, id) => familyPage?.show(route === 'family-connect', tab === 'incoming' ? 'incoming' : 'overview', id || undefined);
+      syncFamilyRoute = route => familyPage?.show(route === 'family-connect');
     }
     await acceptNativeFamilyInvitation();
   };
   if (routeFromUrl() === 'family-connect') await initializeFamily();
   else void initializeFamily().catch(error => console.warn('Family Connect unavailable.', error));
-  canNavigate = route => {
+  canNavigate = (route, sub) => {
     if (route === 'family-connect') return familyAvailable;
-    if (shared?.selected() && (route === 'settings' || route === 'integrations' || route === 'lending' && !permissions()?.lending)) {
+    if (shared?.selected() && (route === 'settings' && sub !== 'inbox' || route === 'integrations' || route === 'lending' && !permissions()?.lending)) {
       showSignatureToast(roots[active], 'Access denied', false, 'warning');
       return false;
     }
@@ -2180,6 +2180,13 @@ async function start() {
     }
     queueMicrotask(()=>{suppressSubpageHistory=false;renderSubpageHeader();});
   };
+  const landing = new URL(location.href);
+  if (landing.searchParams.get('route') === 'family-connect' &&
+      (landing.searchParams.get('sub') === 'incoming' || landing.searchParams.has('request'))) {
+    landing.searchParams.set('route', 'settings');
+    landing.searchParams.set('sub', 'inbox');
+    history.replaceState(history.state, '', landing);
+  }
   const initialRoute=routeFromUrl()==='family-connect'&&!familyAvailable?'dashboard':routeFromUrl(),initialSub=new URL(location.href).searchParams.get('sub');
   setActive(initialRoute);restoreNativeLocation(initialRoute,initialSub);
   if(initialRoute==='integrations'||initialRoute==='settings'){
@@ -2192,7 +2199,20 @@ async function start() {
   document.documentElement.dataset.nativeShellReady = 'true';
   document.getElementById('sd112-startup')?.remove();
   if(legacyRecovered)showSignatureToast(roots[active],'Cloud reopened automatically. Older unsynced changes are retained separately in Sync status.',true,'info');
-  if(stage && draft && workspaceSave && active==='dashboard') window.dispatchEvent(new Event('spenddesk:offer-daily-carry'));
+  const offerCarryOnReturn = () => {
+    if (!document.hidden && stage && draft && workspaceSave && active === 'dashboard') {
+      window.dispatchEvent(new Event('spenddesk:offer-daily-carry'));
+    }
+  };
+  offerCarryOnReturn();
+  const rolloverTimer = window.setInterval(offerCarryOnReturn, 60000);
+  window.addEventListener('focus', offerCarryOnReturn);
+  document.addEventListener('visibilitychange', offerCarryOnReturn);
+  window.addEventListener('pagehide', () => {
+    window.clearInterval(rolloverTimer);
+    window.removeEventListener('focus', offerCarryOnReturn);
+    document.removeEventListener('visibilitychange', offerCarryOnReturn);
+  }, { once: true });
 
   const onPopState = (event: PopStateEvent) => {
     const nextRoute = routeFromUrl();
@@ -2200,12 +2220,12 @@ async function start() {
     const targetDepth = Number(state?.subDepth ?? 0);
     integrationsFromSettings = nextRoute === 'integrations' && Boolean(state?.fromSettings || new URL(location.href).searchParams.get('from') === 'settings');
     const sub=new URL(location.href).searchParams.get('sub');
-    if (canNavigate && !canNavigate(nextRoute)) {
+    if (canNavigate && !canNavigate(nextRoute, sub)) {
       setActive('dashboard', true);
       showSignatureToast(roots[active], 'Access denied', false, 'warning');
       return;
     }
-    setActive(nextRoute,false,integrationsFromSettings,Number(state?.scroll??0));
+    setActive(nextRoute,false,integrationsFromSettings,Number(state?.scroll??0), nextRoute === 'settings' && sub === 'inbox' ? 'inbox' : undefined);
     if(nextRoute==='settings'||nextRoute==='integrations'){subpageHistoryDepth[nextRoute]=targetDepth;restoreNativeLocation(nextRoute,sub);refreshRouteStatus?.(nextRoute);}
   };
   window.addEventListener('popstate', onPopState);

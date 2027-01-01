@@ -28,20 +28,39 @@ export async function send(owner:string,type:string,label:string,amount:string,t
   if(error)throw error;
   const targets=(data||[]).filter(s=>type==='test'||type==='backup_success'||type==='backup_failure'||(type==='reminder'?s.reminders_on:s.transactions_on));
   const results=await Promise.all(targets.map(async s=>{
-    try{
-      const url=new URL(s.endpoint);
-      if(url.protocol!=='https:'||url.port||url.username||url.password||!(/^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)$/.test(url.hostname)))return false;
-      const {push}=message(type,label,s.hide_amounts?'':amount,context);
-      const body=push.join(' · ');
-      await webpush.sendNotification({endpoint:s.endpoint,keys:{auth:s.auth,p256dh:s.p256dh}},JSON.stringify({type,body,tag,statement:push,url:type.startsWith('backup')?'/SpendReserve/app/?route=settings&sub=data':'/SpendReserve/app/?route=records'}),{TTL:3600,timeout:9000});
-      return true;
-    }catch(e){
-      if([404,410].includes((e as {statusCode:number}).statusCode))await admin.from('web_push_subscriptions').delete().eq('id',s.id).eq('user_id',owner);
-      return false;
-    }
+    const {push}=message(type,label,s.hide_amounts?'':amount,context);
+    return sendToDevice(owner, s, {type,body:push.join(' · '),tag,statement:push,url:type.startsWith('backup')?'/SpendReserve/app/?route=settings&sub=data':'/SpendReserve/app/?route=records'});
   }));
   const delivered=results.filter(Boolean).length;
   const {title,body}=message(type,label,amount,context);
   await admin.from('notification_logs').insert({user_id:owner,type,title,body,status:delivered?'sent':'failed',data:{delivered,total:targets.length}});
   return {delivered,total:targets.length};
+}
+
+type PushSubscription = { id: string; endpoint: string; auth: string; p256dh: string };
+async function sendToDevice(owner: string, s: PushSubscription, payload: Record<string, unknown>) {
+    try{
+      const url=new URL(s.endpoint);
+      if(url.protocol!=='https:'||url.port||url.username||url.password||!(/^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)$/.test(url.hostname)))return false;
+      await webpush.sendNotification({endpoint:s.endpoint,keys:{auth:s.auth,p256dh:s.p256dh}},JSON.stringify(payload),{TTL:3600,timeout:9000});
+      return true;
+    }catch(e){
+      if([404,410].includes((e as {statusCode:number}).statusCode))await admin.from('web_push_subscriptions').delete().eq('id',s.id).eq('user_id',owner);
+      return false;
+    }
+}
+
+export async function sendFamilyRequestPush(recipient: string, requestId: string, invitation: boolean) {
+  configure();
+  const { data, error } = await admin.from('web_push_subscriptions').select('id,endpoint,auth,p256dh')
+    .eq('user_id', recipient).eq('enabled', true);
+  if (error) throw error;
+  const title = invitation ? 'Family Connect invitation' : 'Family Connect request';
+  const body = 'Open Notification history to review.';
+  // The request transaction already wrote the inbox row. Push only goes to the
+  // verified recipient’s subscribed devices and never creates a second row.
+  await Promise.all((data || []).map(s => sendToDevice(recipient, s, {
+    type: 'family_connect', title, body, statement: [title, body], tag: 'family-connect-' + requestId,
+    url: '/SpendReserve/app/?route=settings&sub=inbox&request=' + encodeURIComponent(requestId),
+  })));
 }

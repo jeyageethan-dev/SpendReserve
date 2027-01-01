@@ -1576,3 +1576,20 @@ html,body{min-height:100%;overscroll-behavior-y:none}
 }
 
 /* N18.11 publish marker */
+
+.sd-native-header-pop .sd-native-profile { display: flex; align-items: center; gap: 10px; }
+.sd-native-header-pop .sd-native-profile > div { min-width: 0; }
+#native-shell .sd-native-profile .sd-native-profile-avatar {
+  display: grid; place-items: center; width: 36px; height: 36px;
+  flex: 0 0 36px; margin: 0; border-radius: 50%; background: var(--sd-selected, #d5e4da);
+  color: var(--sd-accent, #326b56); font-weight: 650;
+}
+@media (max-width: 899px) {
+  #native-shell > .sd-native-header-pop:not(.sd-native-sidebar-pop) {
+    width: min(352px, calc(100vw - 24px)) !important;
+  }
+  html body #native-shell .ns-header > .sd-dashboard-header .row button.plain[data-pop="account"] {
+    border-radius: 50% !important;
+    background: transparent !important;
+  }
+}

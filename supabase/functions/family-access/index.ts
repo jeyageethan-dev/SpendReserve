@@ -44,6 +44,24 @@ const permissionDefaults = {
 
 const isId = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
+async function workspaceDisplayName(id: string) {
+  const { data } = await admin.from('user_workspaces').select('name:workspace->profile->>name').eq('user_id', id).maybeSingle();
+  return typeof data?.name === 'string' ? data.name.trim().slice(0, 80) : '';
+}
+
+async function deliverFamilyRequestPush(actor: string, email: string, direction: 'access' | 'share', recipient: string) {
+  const { data, error } = await admin.rpc('fc13_outbox', { p_actor: actor });
+  if (error || !Array.isArray(data)) return;
+  const receipt = data.find(row => row.target_email === email && row.direction === direction && row.status === 'pending');
+  if (!receipt) return;
+  const { data: notification } = await admin.from('notification_logs').select('id')
+    .eq('user_id', recipient).eq('type', 'family_connect')
+    .eq('url', '?route=family-connect&request=' + receipt.id).limit(1).maybeSingle();
+  if (!notification) return;
+  const { sendFamilyRequestPush } = await import('../_shared/device-alerts.ts');
+  await sendFamilyRequestPush(recipient, receipt.id, direction === 'share');
+}
+
 function displayName(user: { user_metadata?: Record<string, unknown> }) {
   const value = user.user_metadata?.full_name || user.user_metadata?.name;
   return typeof value === 'string' ? value.trim().slice(0, 80) : '';
@@ -126,8 +144,8 @@ Deno.serve(async (req) => {
       ]);
       const names: Record<string, string> = {};
       const nameFor = async (id: string) => {
-        const { data } = await admin.from('user_workspaces').select('name:workspace->profile->>name').eq('user_id', id).maybeSingle();
-        if (typeof data?.name === 'string' && data.name.trim()) return data.name.trim().slice(0, 80);
+        const name = await workspaceDisplayName(id);
+        if (name) return name;
         const result = await admin.auth.admin.getUserById(id);
         return result.data.user ? displayName(result.data.user) : '';
       };
@@ -171,12 +189,19 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.rpc('fc13_family_action', {
         p_actor: user.id, p_action: operation, p_id: id || null, p_owner: owner, p_member: member,
         p_permissions: permissions, p_direction: direction, p_pilot: isFamilyProductionBackend(backendUrl),
-        p_actor_name: displayName(user), p_email: email,
+        p_actor_name: await workspaceDisplayName(user.id) || displayName(user), p_email: email,
       });
       if (error) throw error;
       if (data === 'FORBIDDEN') return json({ error: 'This change requires permission from the account owner or request participant.' }, 403);
       if (data === 'CONFLICT') return json({ error: 'There is already a connection or pending request, or the request has been resolved.' }, 409);
       if (data !== 'OK') return json({ error: 'Choose valid access permissions.' }, 400);
+      const recipient = direction === 'share' ? member : owner;
+      if (operation === 'send' && direction && email && recipient && Deno.env.get('WEB_PUSH_VAPID_PUBLIC_KEY')) {
+        const task = deliverFamilyRequestPush(user.id, email, direction, recipient)
+          .catch(() => console.warn('Family Connect device delivery could not be completed.'));
+        const runtime = (globalThis as typeof globalThis & { EdgeRuntime?: { waitUntil(task: Promise<unknown>): void } }).EdgeRuntime;
+        runtime?.waitUntil(task);
+      }
       return json(operation === 'send' ? { sent: true } : { updated: true });
     }
 

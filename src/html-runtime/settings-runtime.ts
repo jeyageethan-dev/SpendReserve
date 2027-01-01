@@ -50,7 +50,7 @@ function installSettingsBottomNavigation(root: HTMLElement): void {
 export type SettingsRuntimeOptions = {
   familyNotifications?: {
     pending: () => Promise<string[]>;
-    open: (request?: string) => boolean;
+    accept: (request: string) => Promise<boolean>;
     decline: (request: string) => Promise<void>;
   };
   engine?: SpendDeskApplicationEngine;
@@ -255,6 +255,8 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       inbox.dataset.ready='yes';
       void Promise.all([listNotificationLogs(userId), options.familyNotifications?.pending().catch(() => []) ?? []]).then(([result, pendingFamily])=>{
         const pendingRequests = new Set(pendingFamily);
+        const linkedRequest = new URL(location.href).searchParams.get('request');
+        let focusedRequest = false;
         const rows = result.rows;
         if(!inbox.isConnected||abort.signal.aborted||userId!==engine.store.getState().identity.userId)return;
         const key = 'sr-notifications:' + userId;
@@ -344,22 +346,45 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             caption.textContent = detail;
             const time=document.createElement('time'); time.dateTime=date.toISOString(); time.textContent=date.toLocaleString([], {hour:'numeric',minute:'2-digit'});
             item.append(entry,caption,time);
-            if (row.url?.startsWith('?route=family-connect')) {
+            if (row.url?.startsWith('?route=family-connect') || row.url?.startsWith('?route=settings&sub=inbox')) {
               const id = new URLSearchParams(row.url).get('request');
+              if (id && id === linkedRequest && !focusedRequest) {
+                focusedRequest = true;
+                requestAnimationFrame(() => { if (item.isConnected) item.scrollIntoView({ block: 'nearest' }); });
+              }
               if (id && pendingRequests.has(id) && options.familyNotifications) {
                 const actions = document.createElement('div');
                 actions.className = 'fc-history-actions fc-theme';
-                const accept = button('Accept', () => { if (options.familyNotifications?.open(id)) mark(); });
+                const accept = button('Accept', () => {
+                  accept.disabled = true;
+                  decline.disabled = true;
+                  void options.familyNotifications?.accept(id).then(accepted => {
+                    if (accepted) {
+                      pendingRequests.delete(id);
+                      mark();
+                      render();
+                      clearSignatureToast();
+                      showSharedToast(root, 'Connection accepted.');
+                    }
+                  }).catch(() => showSharedToast(root, 'Could not accept. Try again.', false)).finally(() => {
+                    accept.disabled = false;
+                    decline.disabled = false;
+                  });
+                });
                 const decline = button('Decline', () => {
                   decline.disabled = true;
+                  accept.disabled = true;
                   void options.familyNotifications?.decline(id).then(() => {
                     pendingRequests.delete(id); mark(); render();
-                  }).catch(() => { decline.disabled = false; showSharedToast(root, 'Could not decline. Try again.', false); });
+                    clearSignatureToast();
+                    showSharedToast(root, 'Request declined.');
+                  }).catch(() => showSharedToast(root, 'Could not decline. Try again.', false)).finally(() => {
+                    decline.disabled = false;
+                    accept.disabled = false;
+                  });
                 });
                 actions.append(accept, decline);
                 item.append(actions);
-              } else if (!id) {
-                item.append(button('Family Connect', () => { if (options.familyNotifications?.open()) mark(); }));
               }
             }
             if (title === 'Backup failed') item.append(button('Review backup', () => {

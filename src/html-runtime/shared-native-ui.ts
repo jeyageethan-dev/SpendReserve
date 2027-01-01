@@ -44,18 +44,19 @@ export function closeSharedHeaderPopovers(root: HTMLElement): void {
 }
 
 export function openSharedAccountMenu(root: HTMLElement, onAction: AccountHandler, showFamily = false, showFamilyBadge = false): void {
-  const app = root.querySelector<HTMLElement>('.app'); if (!app) return;
+  const app = root.querySelector<HTMLElement>('.app');
   const shell = root.closest('.ns-route')
     ? root.ownerDocument.querySelector<HTMLElement>('.native-shell-root')
     : null;
   const popoverHost = shell || app;
+  if (!popoverHost) return;
   if (popoverHost.querySelector('.sd-native-header-pop:not(.is-closing)')) { closeSharedHeaderPopovers(root); return; }
   popoverHost.querySelectorAll('.sd-native-header-pop.is-closing').forEach(node => node.remove());
   const focused = root.ownerDocument.activeElement as HTMLElement | null;
   // Source handlers run in capture phase, before browsers necessarily move
   // focus to the clicked button. On desktop the sidebar account row is the
   // sole visible trigger, so use it as a reliable fallback.
-  const sidebarProfile = app.querySelector<HTMLElement>('.sd-dashboard-sidebar .profile');
+  const sidebarProfile = app?.querySelector<HTMLElement>('.sd-dashboard-sidebar .profile');
   const shellProfile = shell?.querySelector<HTMLElement>('.sd-dashboard-sidebar .profile');
   // The source document prevents default on its capture-phase click handler,
   // so the clicked sidebar row is not guaranteed to receive focus. Resolve
@@ -81,7 +82,7 @@ export function openSharedAccountMenu(root: HTMLElement, onAction: AccountHandle
   opener?.setAttribute('aria-expanded', 'true');
   opener?.classList.add('is-open');
   menu.setAttribute('aria-label', 'Account menu');
-  menu.innerHTML = `<div class="sd-native-profile"><b>My Wallet</b><span>Personal account</span></div><div class="sd-native-rule"></div><button type="button" data-sd-account="settings">${menuIcons.settings}<span>Settings</span></button><button type="button" data-sd-account="sheets">${menuIcons.sheets}<span>Google Sheets</span></button><button type="button" data-sd-account="theme">${menuIcons.theme}<span>Switch appearance</span></button><button type="button" data-sd-account="signout">${menuIcons.signout}<span>Sign out</span></button>`;
+  menu.innerHTML = `<div class="sd-native-profile"><span class="sd-native-profile-avatar" aria-hidden="true">M</span><div><b>My Wallet</b><span>Personal account</span></div></div><div class="sd-native-rule"></div><button type="button" data-sd-account="settings">${menuIcons.settings}<span>Settings</span></button><button type="button" data-sd-account="sheets">${menuIcons.sheets}<span>Google Sheets</span></button><button type="button" data-sd-account="theme">${menuIcons.theme}<span>Switch appearance</span></button><button type="button" data-sd-account="signout">${menuIcons.signout}<span>Sign out</span></button>`;
   // The source route sidebar is intentionally hidden beneath the persistent
   // shell. Appending there made the desktop account card clipped and visually
   // absent even though the trigger chevron changed state.

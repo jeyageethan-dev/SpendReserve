@@ -15,7 +15,8 @@ import './family-connect-page.css';
 
 type Options = {
   actorId: string;
-  actorName: string;
+  actorName: () => string;
+  openHistory: () => void;
   actorEmail?: string;
   back: () => void;
   switchAccount: (owner: FamilyMember) => Promise<void>;
@@ -120,14 +121,14 @@ function FirstVisit({ connect, back }: { connect: () => void; back: () => void }
 
 function FamilyPage({ options, entry, updateDirectory }: {
   options: Options;
-  entry: { visible: boolean; tab: 'overview' | 'incoming'; requestId?: string };
+  entry: { visible: boolean };
   updateDirectory: (data: FamilyDirectory) => void;
 }) {
   const [directory, setDirectory] = useState<FamilyDirectory>();
-  const [screen, setScreen] = useState<'overview' | 'incoming' | 'sent' | 'activity' | 'member'>(entry.tab);
+  const [screen, setScreen] = useState<'overview' | 'sent' | 'activity' | 'member'>('overview');
   const [memberId, setMemberId] = useState('');
   const [editing, setEditing] = useState<FamilyPermissions>();
-  const [dialog, setDialog] = useState<'connect' | FamilyRequest | null>(null);
+  const [dialog, setDialog] = useState<'connect' | null>(null);
   const [direction, setDirection] = useState<FamilyDirection>('access');
   const [email, setEmail] = useState('');
   const [permissions, setPermissions] = useState<FamilyPermissions>(viewOnly);
@@ -137,7 +138,6 @@ function FamilyPage({ options, entry, updateDirectory }: {
   const [error, setError] = useState('');
   const sequence = useRef(0);
   const inFlight = useRef(false);
-  const openedRequest = useRef<string | undefined>(undefined);
   const main = useRef<HTMLElement>(null);
   const refresh = async () => {
     const request = ++sequence.current;
@@ -149,8 +149,8 @@ function FamilyPage({ options, entry, updateDirectory }: {
   };
 
   useEffect(() => {
-    if (!entry.visible) { openedRequest.current = undefined; sequence.current++; setDialog(null); return; }
-    setScreen(entry.tab);
+    if (!entry.visible) { sequence.current++; setDialog(null); return; }
+    setScreen('overview');
     setError('');
     void refresh().catch(() => setError('Could not load Family Connect. Try again.'));
 
@@ -199,20 +199,12 @@ function FamilyPage({ options, entry, updateDirectory }: {
   const pending = directory?.requests.filter(request => request.status === 'pending') ?? [];
   const incoming = pending.filter(request => requestSender(request) !== options.actorId);
   const receipts = directory?.sent ?? [];
-  useEffect(() => {
-    if (!entry.visible || !entry.requestId || openedRequest.current === entry.requestId) return;
-    const selected = incoming.find(request => request.id === entry.requestId);
-    if (selected) {
-      openedRequest.current = entry.requestId;
-      setPermissions(viewOnly); setPreset('view'); setDialog(selected);
-    }
-  }, [entry.visible, entry.requestId, directory]);
   const sent = receipts.filter(request => request.status === 'pending');
   const legacySent = pending.filter(request => requestSender(request) === options.actorId);
   const member = members.find(candidate => candidate.id === memberId) ?? members[0];
   const draftPermissions = editing ?? member?.theirs?.permissions ?? viewOnly;
-  const actorName = options.actorName || 'Personal account';
-  const title = screen === 'member' ? 'Account access' : screen === 'incoming' ? 'Notifications' : screen === 'sent' ? 'Sent requests' : screen === 'activity' ? 'Connection activity' : 'Family Connect';
+  const actorName = options.actorName() || 'Personal account';
+  const title = screen === 'member' ? 'Account access' : screen === 'sent' ? 'Sent requests' : screen === 'activity' ? 'Connection activity' : 'Family Connect';
   const firstVisit = directory && screen === 'overview' && !directory.connections.length && !directory.requests.length && !receipts.length;
   const nameOf = (id: string) => directory?.names[id] || 'A family member';
   const selfRequest = options.actorEmail?.toLowerCase() === email.trim().toLowerCase();
@@ -233,7 +225,6 @@ function FamilyPage({ options, entry, updateDirectory }: {
         <header className="fc-header">
           <h1>{screen !== 'overview' && <button className="fc-icon" type="button" aria-label="Back" onClick={goBack}><ArrowLeft /></button>}{title}</h1>
           {screen === 'overview' && <button className="fc-button fc-primary" type="button" onClick={startConnect}><Plus />Connect</button>}
-          {screen === 'incoming' && <Inbox aria-hidden="true" />}
         </header>
       )}
       {!dialog && error && <div className="fc-feedback" role="alert">{error}{!directory && <button type="button" onClick={() => run(refresh)}>Retry</button>}</div>}
@@ -245,25 +236,11 @@ function FamilyPage({ options, entry, updateDirectory }: {
           <div><h2>{actorName}</h2><p>Personal account</p></div>
           {!options.selected() ? <span className="fc-active"><i />Active</span> : <button className="fc-button fc-outline" onClick={() => select({ id: options.actorId, name: actorName })} disabled={busy}>Return to personal</button>}
         </section>
-        {incoming.length > 0 && <button className="fc-card fc-request-link" type="button" onClick={() => changeScreen('incoming')}>
+        {incoming.length > 0 && <button className="fc-card fc-request-link" type="button" onClick={options.openHistory}>
           <span className="fc-icon-tile"><Inbox /></span><span><strong>Connection request</strong><small>Awaiting your approval</small></span>
           <span className="fc-count">{incoming.length}</span><ChevronRight />
         </button>}
       </>}
-      {directory && screen === 'incoming' && <section className="fc-card fc-notifications" aria-label="Family Connect requests">
-        {incoming.length === 0 && <p className="fc-empty">No requests awaiting approval.</p>}
-        {incoming.map(request => <article key={request.id}>
-          <span className="fc-notice-avatar"><Users /></span>
-          <div><h2>{request.direction === 'share' ? 'Family Connect invitation' : 'Family Connect request'}</h2>
-            <p>{nameOf(requestSender(request))} {request.direction === 'share' ? 'invited you to access their account.' : 'requested access to your account.'}</p>
-            <small>{new Date(request.created_at).toLocaleDateString()}</small>
-            <div className="fc-action-pair">
-              <button className="fc-button fc-primary fc-round" onClick={() => { setPermissions(viewOnly); setPreset('view'); setError(''); setDialog(request); }} disabled={busy}>Accept</button>
-              <button className="fc-button fc-outline fc-round" onClick={() => run(() => respondToFamilyRequest(request.id, 'decline'), 'Request declined.')} disabled={busy}>Decline</button>
-            </div>
-          </div>
-        </article>)}
-      </section>}
       {directory && (screen === 'sent' || screen === 'activity') && <section className="fc-card fc-manage">
         {(screen === 'sent' ? legacySent : directory.requests).map(request => {
           const other = request.owner_id === options.actorId ? request.requester_id : request.owner_id;
@@ -280,10 +257,14 @@ function FamilyPage({ options, entry, updateDirectory }: {
         {screen === 'sent' && sent.length + legacySent.length === 0 && <p className="fc-empty">No pending sent requests.</p>}
         {screen === 'activity' && !directory.requests.length && !receipts.length && directory.connections.every(connection => connection.status === 'active') && <p className="fc-empty">No recent connection activity.</p>}
       </section>}
-      {(screen === 'overview' && directory && !firstVisit || screen === 'member') && <div className={`fc-split${screen === 'member' ? ' fc-split-member' : ''}`}>
+      {(screen === 'overview' && directory && !firstVisit || screen === 'member') && <div className={`fc-split${members.length ? '' : ' fc-split-empty'}${screen === 'member' ? ' fc-split-member' : ''}`}>
         <section className="fc-card fc-member-list">
           <div className="fc-heading"><h2>Connected accounts</h2><span>{members.length} {members.length === 1 ? 'member' : 'members'}</span></div>
-          {members.length === 0 && <p className="fc-empty">No connected accounts yet.</p>}
+          {members.length === 0 && <div className="fc-empty fc-zero-members">
+            <Users aria-hidden="true" /><strong>No connected accounts yet</strong>
+            <p>Connect an account to view or share financial access.</p>
+            <button type="button" className="fc-button fc-outline" onClick={startConnect}>Connect account</button>
+          </div>}
           {members.map((connected, index) => <button type="button" key={connected.id} className="fc-member-row" aria-label={'Manage ' + connected.name}
             aria-pressed={member?.id === connected.id} onClick={() => {
               setMemberId(connected.id); setEditing(undefined);
@@ -357,17 +338,6 @@ function FamilyPage({ options, entry, updateDirectory }: {
           </button>
         </form>
       </Modal>}
-      {dialog && dialog !== 'connect' && <Modal title={dialog.direction === 'access' ? 'Review access' : 'Review invitation'} close={close}>
-        {dialog.direction === 'access'
-          ? <PermissionPresets value={permissions} change={setPermissions} preset={preset} onPreset={setPreset} />
-          : <p className="fc-feedback">{nameOf(dialog.owner_id)} offered {permissionSummary(dialog.requested_permissions).toLowerCase()} access to their account.</p>}
-        {error && <p className="fc-feedback" role="alert">{error}</p>}
-        <button type="button" className="fc-button fc-solid" disabled={busy || (dialog.direction === 'access' && !permissions.read)}
-          onClick={() => { void (async () => {
-            if (dialog.direction === 'access' && permissions.delete && !await confirmStageAction({ title: 'Allow transaction deletion?', message: 'This member will be able to delete permitted transactions in your account.', confirmLabel: 'Allow deletion', destructive: true })) return;
-            run(() => respondToFamilyRequest(dialog.id, 'approve', dialog.direction === 'access' ? permissions : undefined), 'Connection accepted.', true);
-          })(); }}>Accept connection</button>
-      </Modal>}
     </main>
   );
 }
@@ -376,14 +346,55 @@ export function mountFamilyConnect(container: HTMLElement, options: Options) {
   const host = container.querySelector<HTMLElement>('.fc-workspace')!;
   const root = createRoot(host);
   let directory: FamilyDirectory | undefined;
+  let entry = { visible: false };
+  const render = () => root.render(<FamilyPage options={options} entry={entry} updateDirectory={value => { directory = value; }} />);
   return {
-    show(visible: boolean, tab: 'overview' | 'incoming' = 'overview', requestId?: string) {
-      root.render(<FamilyPage options={options} entry={{ visible, tab, requestId }} updateDirectory={value => { directory = value; }} />);
-    },
+    show(visible: boolean) { entry = { visible }; render(); },
+    refreshProfile: render,
     async members() {
       directory = await getFamilyDirectory();
       return familyMembers(directory, options.actorId);
     },
     dispose() { root.unmount(); },
   };
+}
+
+
+function RequestReview({ request, name, done }: {
+  request: FamilyRequest; name: string; done: (accepted: boolean) => void;
+}) {
+  const [value, setValue] = useState(viewOnly);
+  const [preset, setPreset] = useState('view');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const share = request.direction === 'share';
+  const accept = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (!share && value.delete && !await confirmStageAction({ title: 'Allow transaction deletion?', message: 'This member will be able to delete permitted transactions in your account.', confirmLabel: 'Allow deletion', destructive: true })) return;
+      await respondToFamilyRequest(request.id, 'approve', share ? undefined : value);
+      done(true);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not accept. Try again.');
+    } finally { setBusy(false); }
+  };
+  return <Modal title={share ? 'Review invitation' : 'Review access'} close={() => { if (!busy) done(false); }}>
+    {share ? <p>{name} offered {permissionSummary(request.requested_permissions).toLowerCase()} access to their account.</p>
+      : <PermissionPresets value={value} change={setValue} preset={preset} onPreset={setPreset} />}
+    {error && <p className="fc-feedback" role="alert">{error}</p>}
+    <button type="button" className="fc-button fc-primary" disabled={busy || !share && !value.read} onClick={() => void accept()}>Accept connection</button>
+  </Modal>;
+}
+
+export function reviewFamilyRequest(request: FamilyRequest, name: string): Promise<boolean> {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  return new Promise(resolve => {
+    root.render(<RequestReview request={request} name={name} done={accepted => {
+      queueMicrotask(() => { root.unmount(); host.remove(); resolve(accepted); });
+    }} />);
+  });
 }

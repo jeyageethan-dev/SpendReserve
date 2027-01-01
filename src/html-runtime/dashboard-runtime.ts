@@ -203,6 +203,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   }
   let carryPrompted = '';
   async function offerDailyCarry() {
+    if (options.persistentShell && !root.closest('.ns-route.is-active')) return;
     if (!engine.workspace.isStageDraft() || activeModal() || document.querySelector('dialog[open]')) return;
     const day=getLocalDateString(), scope=engine.workspace.getScope(), key=scope+':'+day;
     if (workspaceDate() && workspaceDate()!==day || carryPrompted===key) return;

@@ -59,7 +59,7 @@ html.dark .fc-theme, html.dark #native-shell .fc-profile-switch {
 .fc-page button, .fc-dialog button, .fc-dialog input { font: inherit; }
 .fc-page button, .fc-dialog button { cursor: pointer; color: inherit; }
 .fc-page button:disabled, .fc-dialog button:disabled { cursor: default; opacity: .53; }
-.fc-theme :is(button, input, label):focus-visible, .fc-theme label:has(input:focus-visible) { outline: 2px solid var(--fc-accent); outline-offset: 2px; }
+.fc-theme :is(button, input, label):focus-visible, .fc-theme .fc-choice:has(input:focus-visible) { outline: 2px solid var(--fc-accent); outline-offset: 2px; }
 .fc-theme svg { width: 17px; height: 17px; flex: none; stroke-width: 1.8; }
 .fc-header, .fc-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fc-header h1 { font-size: 24px; font-weight: 650; display: flex; align-items: center; gap: 6px; letter-spacing: -.025em; }
@@ -83,8 +83,8 @@ html.dark .fc-theme, html.dark #native-shell .fc-profile-switch {
 .fc-personal h2 { font-size: 18px; font-weight: 620; }
 .fc-personal p { margin-top: 3px; }
 .fc-personal > :is(.fc-active,.fc-button,.fc-chip) { margin-inline-start: auto; flex-shrink: 0; }
-.fc-active { align-self: stretch; background: var(--fc-selected); color: var(--fc-accent); border-radius: 8px; padding: 6px 8px; font-size: 12px; display: flex; gap: 5px; }
-.fc-active i { width: 6px; height: 6px; background: currentColor; border-radius: 50%; margin-top: 5px; }
+.fc-active { align-self: center; background: var(--fc-selected); color: var(--fc-accent); border-radius: 999px; padding: 5px 9px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; }
+.fc-active i { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
 .fc-request-link { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: start; }
 .fc-request-link strong { font-weight: 570; }
 .fc-request-link small, .fc-choice small, .fc-history-row small { display: block; margin-top: 4px; }
@@ -172,29 +172,6 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
   .fc-header h1 { font-size: 21px; }
   .fc-dialog { margin: auto auto 0; width: 100%; max-width: 100%; max-height: calc(100dvh - 40px); border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
 }
-#native-shell .fc-shared-indicator {
-  position: fixed;
-  left: 50%;
-  top: 64px;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100vw - 24px);
-  background: var(--fc-card);
-  color: var(--fc-text);
-  border: 1px solid var(--fc-line);
-  border-radius: 8px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 5px 8px;
-  font-size: 12px;
-  z-index: 3;
-}
-#native-shell .fc-shared-indicator[hidden] { display: none; }
-.fc-shared-indicator button { font: inherit; color: var(--fc-accent); background: transparent; border: 0; padding: 4px; cursor: pointer; }
-@media (min-width: 900px) {
-  #native-shell .fc-shared-indicator { top: auto; bottom: 16px; left: auto; right: 16px; transform: none; }
-}
 html.fc-shared[data-fc-create="no"] #native-shell [data-pop="add"],
 html.fc-shared[data-fc-create="no"] #ns-route-host [data-pop="add"],
 html.fc-shared[data-fc-create="no"] #ns-route-host [data-dialog="Cash In"],
@@ -221,11 +198,6 @@ html.fc-shared #ns-lending :is([data-act="choose"],[data-act="confirm"],[data-ac
 #native-shell > .sd-native-header-pop:has([data-sd-account="family"]) .sd-native-profile span { font-size: 14px; margin-top: 6px; }
 .fc-theme .fc-solid:disabled { opacity: 1; background: var(--fc-inset); color: var(--fc-muted); }
 .fc-choice small { font-size: 14px; color: var(--fc-muted); }
-.fc-history-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 9px; }
-#ns-settings .fc-history-actions button { border-radius: 999px; padding: 7px 12px; border: 1px solid var(--fc-line); background: transparent; color: var(--fc-text); }
-#ns-settings .fc-history-actions button:first-child { background: var(--fc-primary); color: var(--fc-primary-text); border-color: var(--fc-primary); }
-
-
 .fc-split { display: grid; gap: 16px; align-items: start; }
 .fc-member-list { display: grid; gap: 6px; }
 .fc-member-list .fc-heading { margin-bottom: 6px; }
@@ -250,3 +222,17 @@ html.fc-shared #ns-lending :is([data-act="choose"],[data-act="confirm"],[data-ac
 @media(max-width:899px) {
   .fc-split:not(.fc-split-member) .fc-permission-panel, .fc-split-member .fc-member-list { display: none; }
 }
+
+.fc-connect-options .fc-choice + .fc-choice { border-top-color: var(--fc-line); }
+.fc-connect-options .fc-choice.is-selected { border-color: var(--fc-accent); }
+.fc-email input:focus-visible { outline-offset: 0; outline-width: 1px; border-color: var(--fc-accent); }
+.fc-email input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 100px var(--fc-inset) inset !important;
+  -webkit-text-fill-color: var(--fc-text);
+  caret-color: var(--fc-text);
+}
+.fc-split.fc-split-empty { grid-template-columns: minmax(0,1fr); }
+.fc-zero-members { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 20px 12px; }
+.fc-zero-members svg { color: var(--fc-accent); width: 24px; height: 24px; }
+.fc-personal > div { min-width: 0; }
+.fc-permission-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
