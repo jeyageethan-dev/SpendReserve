@@ -8,6 +8,7 @@ import {
   createFamilyConnectionRequest,
   listFamilyConnectionRequests,
   decideFamilyConnectionRequest,
+  revokeFamilyConnection,
   type FamilyConnectionRequest,
 } from '../lib/familyAccess';
 
@@ -64,6 +65,15 @@ export const FamilyAccountPanel: React.FC<Props> = ({
       setError(cause instanceof Error ? cause.message : 'Could not send connection request.');
     } finally {
       setRequesting(false);
+    }
+  };
+
+  const revokeConnection = async (connectionId: string) => {
+    try {
+      await revokeFamilyConnection(connectionId);
+      setConnections((current) => current.map((connection) => connection.id === connectionId ? { ...connection, status: 'revoked' } : connection));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not revoke access.');
     }
   };
 
@@ -160,6 +170,21 @@ export const FamilyAccountPanel: React.FC<Props> = ({
         <div className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
           Invitation ready. Share this one-time link with the invited account:
           <button type="button" className="mt-1 block max-w-full truncate font-semibold underline" onClick={() => void navigator.clipboard?.writeText(inviteLink)}>{inviteLink}</button>
+        </div>
+      )}
+
+      {sharedByMe.length > 0 && (
+        <div className="mt-4 border-t border-slate-200/70 pt-3 dark:border-slate-700">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">People with access</p>
+          {sharedByMe.map((connection) => (
+            <div key={connection.id} className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-slate-50/70 px-3 py-2 dark:bg-slate-950/40">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">Read-only member</p>
+                <p className="text-[11px] text-slate-500">Read permission enabled</p>
+              </div>
+              <button type="button" onClick={() => void revokeConnection(connection.id)} className="shrink-0 text-[11px] font-semibold text-rose-600 hover:underline">Revoke</button>
+            </div>
+          ))}
         </div>
       )}
 
