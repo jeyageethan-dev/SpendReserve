@@ -335,6 +335,7 @@ Deno.serve(async (req) => {
       const targetOwnerId = typeof body.owner_id === 'string' ? body.owner_id : '';
       if (!targetOwnerId) return json({ error: 'Owner id is required.' }, 400);
 
+      let projectionPermissions = permissionDefaults;
       if (targetOwnerId !== user.id) {
         const { data: connection, error: connectionError } = await admin.from('family_connections')
           .select('id,owner_id,member_id,status,permissions')
@@ -344,6 +345,7 @@ Deno.serve(async (req) => {
         if (!connection || connection.permissions?.read !== true) {
           return json({ error: 'You do not have read access to this account.' }, 403);
         }
+        projectionPermissions = { ...permissionDefaults, ...(connection.permissions || {}) };
       }
 
       const { data: row, error: workspaceError } = await admin.from('user_workspaces')
@@ -355,6 +357,7 @@ Deno.serve(async (req) => {
       return json({
         owner_id: targetOwnerId,
         updated_at: row?.updated_at || null,
+        permissions: projectionPermissions,
         workspace: {
           version: workspace.version,
           updatedAt: workspace.updatedAt,
