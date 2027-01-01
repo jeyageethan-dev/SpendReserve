@@ -445,6 +445,7 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<'main' | 'categories' | 'preferences' | 'budget' | 'cloud' | 'data' | 'about' | 'profile'>('main');
   const [familyActiveOwnerId, setFamilyActiveOwnerId] = useState<string | null>(null);
   const [familySwitchLoading, setFamilySwitchLoading] = useState(false);
+  const familyInviteHandledRef = useRef<string | null>(null);
   const isFamilyReadOnly = Boolean(familyActiveOwnerId);
   const [deleteCandidate, setDeleteCandidate] = useState<Transaction | null>(null);
   const [selectedTransactionIds, setSelectedTransactionIds] = useState<string[]>([]);
@@ -842,7 +843,8 @@ export default function App() {
   useEffect(() => {
     if (!FAMILY_ACCESS_ENABLED || !user?.id) return;
     const token = new URLSearchParams(window.location.search).get('family_invite');
-    if (!token) return;
+    if (!token || familyInviteHandledRef.current === token) return;
+    familyInviteHandledRef.current = token;
     void acceptFamilyInvitation(token)
       .then(() => {
         showNotification('Family connection accepted. You can now view the shared account from Settings.', 'success');
