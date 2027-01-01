@@ -3103,6 +3103,9 @@ export default function App() {
           setActiveTab('settings');
         }}
         onOpenAuthHelp={() => setIsAuthHelpOpen(true)}
+        familyActiveOwnerId={familyActiveOwnerId}
+        onSwitchFamilyAccount={switchFamilyAccount}
+        onExitFamilyAccount={restoreOwnWorkspaceAfterFamilyView}
       />
       {/* App Header - Hidden when on Settings page or Google Sheets manager page */}
       {activeTab !== 'settings' && activeTab !== 'sheets' && (
@@ -3157,6 +3160,9 @@ export default function App() {
             setSettingsSection('profile');
             setActiveTab('settings');
           }}
+          familyActiveOwnerId={familyActiveOwnerId}
+          onSwitchFamilyAccount={switchFamilyAccount}
+          onExitFamilyAccount={restoreOwnWorkspaceAfterFamilyView}
           selectionCount={selectedTransactionIds.length}
           onCancelSelection={() => setSelectedTransactionIds([])}
           onEditSelection={handleEditSelectedTransaction}
