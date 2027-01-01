@@ -1016,19 +1016,19 @@ export default function App() {
   useEffect(() => {
     if (isFamilyReadOnly || loadedStorageScope !== currentStorageScope) return;
     saveStoredTransactions(transactions, currentUserEmail);
-  }, [transactions, currentUserEmail, currentStorageScope, loadedStorageScope]);
+  }, [transactions, currentUserEmail, currentStorageScope, loadedStorageScope, isFamilyReadOnly]);
 
   // Save lend items to user-scoped local storage
   useEffect(() => {
     if (isFamilyReadOnly || loadedStorageScope !== currentStorageScope) return;
     saveStoredLendItems(lendItems, currentUserEmail);
-  }, [lendItems, currentUserEmail, currentStorageScope, loadedStorageScope]);
+  }, [lendItems, currentUserEmail, currentStorageScope, loadedStorageScope, isFamilyReadOnly]);
 
   // Save active sheet meta to user-scoped local storage
   useEffect(() => {
     if (isFamilyReadOnly || loadedStorageScope !== currentStorageScope) return;
     saveStoredSheetMeta(activeSheet, currentUserEmail);
-  }, [activeSheet, currentUserEmail, currentStorageScope, loadedStorageScope]);
+  }, [activeSheet, currentUserEmail, currentStorageScope, loadedStorageScope, isFamilyReadOnly]);
 
   const lastSyncedHashRef = useRef<string>('');
 
