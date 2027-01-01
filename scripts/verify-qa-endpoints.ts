@@ -1,6 +1,10 @@
 // Read-only smoke checks against the deployed QA functions. No credentials,
 // ledger writes, Google requests or Telegram delivery are involved.
-const root='https://nlomzcogrzaejbwnhmjx.supabase.co/functions/v1/';
+const configuredRoot = process.env.QA_ENDPOINT_TEST_ROOT;
+if (configuredRoot && !/^http:\/\/127\.0\.0\.1:\d+\/functions\/v1\/$/.test(configuredRoot)) {
+  throw new Error('A test endpoint override must use loopback.');
+}
+const root = configuredRoot || 'https://nlomzcogrzaejbwnhmjx.supabase.co/functions/v1/';
 const good=['https://spenddesk-staging-l4akdy9f3-jeyageethan.vercel.app','https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app'];
 const bad='https://untrusted.example.invalid';
 let passed=0;
@@ -66,6 +70,6 @@ if(![401,403].includes(managedAnonymous.status)){
   throw Error('Managed Sheets did not reject the unauthenticated request: '+managedAnonymous.status);
 }
 console.log('PASS managed Sheets rejects missing authentication');passed++;
-console.log('All '+passed+' live endpoint security checks passed.');
+console.log('All '+passed+(configuredRoot?' local':' live')+' endpoint security checks passed.');
 
 export {};

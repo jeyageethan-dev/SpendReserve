@@ -1,4 +1,4 @@
-import { CloudWorkspace } from './cloudWorkspace';
+import type { CloudWorkspace } from './cloudWorkspace';
 import { LendItem, Transaction } from '../types/finance';
 
 interface PendingSync {
@@ -7,19 +7,20 @@ interface PendingSync {
   lendUpserts: Record<string, LendItem>;
   lendDeletes: string[];
   settingsDirty: boolean;
+  restoringBackup?: boolean;
 }
 
-const keyFor = (email?: string | null) => `spenddesk_pending_sync_v1_${(email || 'guest').trim().toLowerCase()}`;
+export const pendingSyncStorageKey = (email?: string | null) => `spenddesk_pending_sync_v1_${(email || 'guest').trim().toLowerCase()}`;
 const empty = (): PendingSync => ({ transactionUpserts: {}, transactionDeletes: [], lendUpserts: {}, lendDeletes: [], settingsDirty: false });
 export const loadPendingSync = (email?: string | null): PendingSync => {
-  try { return { ...empty(), ...JSON.parse(localStorage.getItem(keyFor(email)) || '{}') }; } catch { return empty(); }
+  try { return { ...empty(), ...JSON.parse(localStorage.getItem(pendingSyncStorageKey(email)) || '{}') }; } catch { return empty(); }
 };
-const save = (email: string | null | undefined, pending: PendingSync) => localStorage.setItem(keyFor(email), JSON.stringify(pending));
+const save = (email: string | null | undefined, pending: PendingSync) => localStorage.setItem(pendingSyncStorageKey(email), JSON.stringify(pending));
 export const hasPendingSync = (email?: string | null) => {
   const p = loadPendingSync(email);
   return p.settingsDirty || Object.keys(p.transactionUpserts).length > 0 || p.transactionDeletes.length > 0 || Object.keys(p.lendUpserts).length > 0 || p.lendDeletes.length > 0;
 };
-export const clearPendingSync = (email?: string | null) => localStorage.removeItem(keyFor(email));
+export const clearPendingSync = (email?: string | null) => localStorage.removeItem(pendingSyncStorageKey(email));
 export const markTransactionUpsert = (tx: Transaction, email?: string | null) => { const p = loadPendingSync(email); p.transactionUpserts[tx.id] = tx; p.transactionDeletes = p.transactionDeletes.filter((id) => id !== tx.id); save(email, p); };
 export const markTransactionDelete = (id: string, email?: string | null) => { const p = loadPendingSync(email); delete p.transactionUpserts[id]; if (!p.transactionDeletes.includes(id)) p.transactionDeletes.push(id); save(email, p); };
 export const markLendUpsert = (item: LendItem, email?: string | null) => { const p = loadPendingSync(email); p.lendUpserts[item.id] = item; p.lendDeletes = p.lendDeletes.filter((id) => id !== item.id); save(email, p); };
@@ -39,10 +40,10 @@ export const stageWorkspaceForReplay = (transactions: Transaction[], lends: Lend
 
 // Always pull the remote workspace first, then replay offline operations in their saved order.
 export const mergePendingWorkspace = (remote: CloudWorkspace, local: CloudWorkspace, pending: PendingSync, updatedAt: number): CloudWorkspace => {
-  const txs = new Map(remote.transactions.map((tx) => [tx.id, tx]));
+  const txs = new Map((pending.restoringBackup ? [] : remote.transactions).map(tx => [tx.id, tx]));
   pending.transactionDeletes.forEach((id) => txs.delete(id));
   Object.values(pending.transactionUpserts).forEach((tx) => txs.set(tx.id, tx));
-  const lends = new Map(remote.lendItems.map((item) => [item.id, item]));
+  const lends = new Map((pending.restoringBackup ? [] : remote.lendItems).map(item => [item.id, item]));
   pending.lendDeletes.forEach((id) => lends.delete(id));
   Object.values(pending.lendUpserts).forEach((item) => lends.set(item.id, item));
   return {
@@ -55,12 +56,14 @@ export const mergePendingWorkspace = (remote: CloudWorkspace, local: CloudWorksp
       ...(remote.deletedTxIds || []),
       ...(local.deletedTxIds || []),
       ...pending.transactionDeletes,
-    ])),
+      ...(pending.restoringBackup ? remote.transactions.map(tx => tx.id) : []),
+    ])).filter(id => !pending.restoringBackup || !txs.has(id)),
     deletedLendIds: Array.from(new Set([
       ...(remote.deletedLendIds || []),
       ...(local.deletedLendIds || []),
       ...pending.lendDeletes,
-    ])),
+      ...(pending.restoringBackup ? remote.lendItems.map(item => item.id) : []),
+    ])).filter(id => !pending.restoringBackup || !lends.has(id)),
     version: 1,
     updatedAt,
   };

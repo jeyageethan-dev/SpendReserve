@@ -79,7 +79,7 @@ export const SetNewPasswordModal: React.FC<SetNewPasswordModalProps> = ({
           Choose a new password
         </h3>
         <p className="mt-2 text-[13px] leading-relaxed text-slate-500 text-center">
-          Your reset link is valid. Set the new password for your SpendDesk account.
+          Your reset link is valid. Set the new password for your SpendReserve account.
         </p>
 
         <div className="mt-5 space-y-2.5">

@@ -174,8 +174,13 @@ check('S4 checking and saving have progress state',syncPresentation('Checking',n
 check('S4 conflict retains warning state despite previous confirmed time',syncPresentation('Review',Date.now()).kind==='warning');
 check('S4 read-only and local-only state never assert a confirmed cloud save',syncPresentation('Read only',null).kind==='neutral'&&syncPresentation('Local only',null).kind==='neutral');
 const i6Source=await import('node:fs/promises').then(fs=>fs.readFile('vite.config.ts','utf8'));
+const settingsBackupSource = await import('node:fs/promises').then(fs =>
+  fs.readFile('design refrence html/SpendDesk-Settings-Complete-Original.html', 'utf8'));
+const integrationsBackupSource = await import('node:fs/promises').then(fs => fs.readFile('integrations.html', 'utf8'));
 check('I6 preserves active spreadsheet actions and distinct sync button',i6Source.includes('i6-sheet-actions')&&i6Source.includes('Open spreadsheet')&&i6Source.includes('Spreadsheet settings')&&i6Source.includes('Change sheet')&&i6Source.includes('i6-primary-action'));
-check('I6 preserves Drive backup history and schedule',i6Source.includes('i6-backup-summary')&&i6Source.includes('Backup history & restore')&&i6Source.includes('Backup schedule'));
+check('Drive backup history and schedule are available in Settings',
+  settingsBackupSource.includes("link('Backup history &amp; restore','service:history'") &&
+  settingsBackupSource.includes('data-a="backup-toggle"') && settingsBackupSource.includes('data-a="plan-save"'));
 check('A4.11 retains manual mode, repeat, day and time fields',i6Source.includes("select('Repeat','mode',['Daily','Weekly','Monthly'])")&&i6Source.includes("select('Day of month','monthday'")&&i6Source.includes("timefield('Time','time')")&&i6Source.includes("d.mode!=='Manual'"));
 check('A4.11 retains session-only backup warning',i6Source.includes('Backups run while SpendDesk is open and unlocked. Unlock again after reload or sign-out.'));
 const {backupNetworkEligible,backupNetworkSupported}=await import('../src/html-runtime/stage-backup-schedule');
@@ -187,10 +192,16 @@ const a44Runtime=await import('node:fs/promises').then(fs=>fs.readFile('src/html
 const a44Schedule=i6Source.split('\n').find(x=>x.includes('.replace(i7Schedule,'))||'';
 const a44Drive=i6Source.split('\n').find(x=>x.includes('.replace(i6Drive,'))||'';
 check('A4.4 auto backup uses a full row with separate visual switch',a44Schedule.includes('a43-switch')&&!a44Schedule.includes('role=\\"switch\\"')&&a44Css.includes('button.a43-auto{display:flex!important')&&a44Css.includes('width:100%!important'));
-check('A4.4 removes only Drive backup details row and retains history and restore',!a44Drive.includes("link('Backup details','go:contents'")&&a44Drive.includes('Backup history & restore'));
+check('Drive integration manages the shared account and Settings retains backup and restore actions',
+  a44Drive.includes("i6GoogleAccount('drive')") && !a44Drive.includes("link('Backup details','go:contents'") &&
+  settingsBackupSource.includes('data-a="cloudbackup"') && settingsBackupSource.includes("'service:history'") &&
+  a44Runtime.includes("'service:history'") && integrationsBackupSource.includes("function history()"));
 check('A4.4 disconnect copy preserves shared-account impact and data safety',a44Runtime.includes('Sheets sync and Drive backups will stop. Existing records and Google files stay safe.'));
 const a411Picker=await import('node:fs/promises').then(fs=>fs.readFile('src/html-runtime/schedule-controls.ts','utf8'));
-check('A4.11 schedule editor removes duplicate next backup and retains Drive summary',!a44Schedule.includes('Next backup')&&a44Drive.includes("fact('Next backup',nextBackup())"));
+check('Settings schedule surfaces one live next-backup status',
+  !a44Schedule.includes('Next backup') &&
+  (settingsBackupSource.match(/id="sr-next"/g) ?? []).length === 1 &&
+  a44Runtime.includes("querySelector<HTMLElement>('#sr-next')") && a44Runtime.includes("'Next backup · '"));
 check('A4.11 time picker commits only through Done',a411Picker.includes("done.addEventListener('click',()=>commit(")&&a411Picker.includes('a411-time-columns')&&a411Picker.includes('draft[spec.key]=v'));
 check('A4.11 selection menus retain unavailable network options and focus handling',a411Picker.includes('b.disabled=opt.disabled')&&a411Picker.includes('dialog.showModal()')&&a411Picker.includes('pagehide'));
 // Evaluate the actual generated editor's pure dirty comparison, not a duplicate.
@@ -209,7 +220,7 @@ check('H5.1 removes legacy rectangular integration hover override',!h51Premium.i
 check('H5.3 full card hover geometry is consumed by the original high-specificity selector',a44Css.includes('--sd-h5-group-gutter:14px')&&a44Css.includes('--sd-h5-group-gutter:16px')&&a44Css.includes('--sd-h5-inline:calc(0px - var(--sd-h5-group-gutter))')&&a44Css.includes('--sd-h5-block:0px')&&!a44Css.includes('inset-inline:calc(0px - var(--sd-h5-group-gutter,14px))'));
 const p22CSS=await import('node:fs/promises').then(fs=>fs.readFile('src/html-runtime/shared-contextual-add.css','utf8'));
 const p22Runtime=await import('node:fs/promises').then(fs=>fs.readFile('src/html-runtime/shared-contextual-add.ts','utf8'));
-check('P2.2 transaction chooser only uses the unified surface and SMS separator',p22Runtime.includes('const signature = items === transactionAddItems')&&p22Runtime.includes('sd-p22-add')&&p22Runtime.includes("item.action === 'bank-sms'")&&p22Runtime.includes('role="separator"')&&p22CSS.includes('width:min(220px,calc(100% - 28px))'));
+check('P2.2 transaction chooser only uses the unified surface and SMS separator',p22Runtime.includes('const signature = true') && p22Runtime.includes('transactionAddItems')&&p22Runtime.includes('sd-p22-add')&&p22Runtime.includes("item.action === 'bank-sms'")&&p22Runtime.includes('role="separator"')&&p22CSS.includes('width:min(220px,calc(100% - 28px))'));
 check('P2.2 uses semantic matte tri-tone colors and matching icon tiles in both themes',p22CSS.includes('var(--sd-income,var(--p22-cash))')&&p22CSS.includes('var(--sd-expense,var(--p22-expense))')&&p22CSS.includes('var(--sd-digital,var(--p22-reader))')&&p22CSS.includes('--p22-reader-soft:#e1e8ed')&&p22CSS.includes('--p22-reader-soft:#253442')&&p22CSS.includes('.sd-b2-action:is(.cash,.expense,.reader) .sd-b2-icon'));
 check('P2.2 retains precise unfold and reverse close with reduced-motion and duplicate-click protection',p22CSS.includes('sd-p22-unfold 330ms')&&p22CSS.includes('sd-p22-fold 200ms')&&p22CSS.includes('prefers-reduced-motion:reduce')&&p22Runtime.includes('signature ? 200 : 280')&&p22Runtime.includes('if (closing) return;'));
 check('Settings displays the verified email or Google authentication provider',verifiedSignInMethod({provider:'email'})==='Email'&&verifiedSignInMethod({provider:'google'})==='Google');
@@ -224,8 +235,8 @@ check('B1 date preference whitelist agrees between client and QA endpoint',['DD/
 check('B1 record date formats do not shift day or change stored ISO value',formatRecordDate('2026-12-15','DD/MM/YYYY')==='15/12/2026'&&formatRecordDate('2026-12-15','MM/DD/YYYY')==='12/15/2026'&&formatRecordDate('2026-12-15','YYYY-MM-DD')==='2026-12-15');
 const dateBase={...committed,dateFormat:'MM/DD/YYYY' as const,profile:{...committed.profile,avatar:pngAvatar}};
 check('B1 subsequent ledger save preserves profile photo and date preference',buildStageCandidate(owner,dateBase,projectStageWorkspace(owner,dateBase),2).dateFormat==='MM/DD/YYYY'&&buildStageCandidate(owner,dateBase,projectStageWorkspace(owner,dateBase),2).profile.avatar===pngAvatar);
-check('B1 profile draft remains local until explicit Save and date changes are QA origin gated',a44Runtime.includes('source.profileDraft?.busy')&&a44Runtime.includes('patch.avatar=photo')&&a44Runtime.includes('saveSettingsFromPage({dateFormat:format},b)')&&a44Runtime.includes('const extendedQASettings=()=>canUseQAIntegrations(workspaceAccess)&&location.origin===')&&i6Source.includes("profileDraft:dialog==='profile'"));
-check('B1 protected category validation and unchanged currency guard are connected',a44Runtime.includes('This category is protected or used by existing records.')&&a44Runtime.includes('This category name already exists.')&&a44Runtime.includes('if(currency===previous)return;'));
+check('B1 profile draft remains local until explicit Save and date changes are QA origin gated',a44Runtime.includes('source.profileDraft?.busy')&&a44Runtime.includes('patch.avatar=photo')&&a44Runtime.includes('saveSettingsFromPage({currency,dateFormat},b)')&&a44Runtime.includes('!validDateFormat(dateFormat)||!/^[A-Z]{3}$/.test(currency)')&&a44Runtime.includes('const extendedQASettings=()=>canUseQAIntegrations(workspaceAccess)&&location.origin===')&&i6Source.includes("profileDraft:dialog==='profile'"));
+check('B1 protected category validation and ISO currency validation are connected',a44Runtime.includes('This category is protected or used by existing records.')&&a44Runtime.includes('This category name already exists.')&&a44Runtime.includes('!/^[A-Z]{3}$/.test(currency)'));
 check('B1 backup uses encrypted ledger scope and protected restore confirmation',a44Runtime.includes("title:'Export encrypted ledger backup?'")&&a44Runtime.includes("title:'Review restore'")&&a44Runtime.includes("title:'Replace current records?'")&&i6Source.includes('Download an encrypted ledger backup'));
 const tgPrefs=await import('../supabase/functions/spenddesk-qa-integrations/telegram-preferences');
 const tgCounts={transactions:3,loans:2},tgAmounts={currency:'LKR',cash:98765,salary:12345};
@@ -238,7 +249,7 @@ for(const language of ['English','தமிழ்'] as const){
 check('B2.1 Telegram preference validation only accepts one allowed typed field',[{amounts:true},{amounts:false},{language:'English'},{language:'தமிழ்'}].every(tgPrefs.validTelegramPreference)&&[null,{},[],{amounts:'true'},{language:'Other'},{amounts:false,language:'English'},{chatId:'other'}].every(x=>!tgPrefs.validTelegramPreference(x)));
 check('Integration switches verify saved state without opening confirmation dialogs',
   !["title:'Include financial amounts?'", "title:'Enable transaction alerts?'", "title:'Enable automatic sync?'"].some(text=>a44Runtime.includes(text))&&
-  a44Runtime.includes("qaInvoke('telegram_preferences',{patch})")&&a44Runtime.includes('verified.telegram.amounts!==patch.amounts')&&
+  a44Runtime.includes("deliveryInvoke('telegram_preferences',{patch})")&&a44Runtime.includes('verified.telegram.amounts!==patch.amounts')&&
   a44Runtime.includes("sheetsInvoke('sheets_auto',{enabled})")&&
   a44Runtime.includes("result.enabled!==enabled||(await refreshDelivery()).sheets.auto!==enabled"));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');

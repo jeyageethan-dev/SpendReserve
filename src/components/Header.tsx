@@ -25,6 +25,7 @@ import { CalendarDateModal } from './CalendarDateModal';
 
 import { triggerFeedback } from '../lib/haptics';
 import { SpendDeskLogo } from './SpendDeskLogo';
+import { FamilyAccountSwitcher } from './FamilyAccountSwitcher';
 
 interface HeaderProps {
   pageTitle?: string;
@@ -55,6 +56,9 @@ interface HeaderProps {
   onCancelSelection?: () => void;
   onEditSelection?: () => void;
   onDeleteSelection?: () => void;
+  familyActiveOwnerId?: string | null;
+  onSwitchFamilyAccount?: (ownerId: string) => void;
+  onExitFamilyAccount?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -83,6 +87,9 @@ export const Header: React.FC<HeaderProps> = ({
   onCancelSelection,
   onEditSelection,
   onDeleteSelection,
+  familyActiveOwnerId = null,
+  onSwitchFamilyAccount,
+  onExitFamilyAccount,
   pageTitle,
   pageSubtitle,
   showCash = true,
@@ -203,7 +210,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Desktop (md+): contextual page title where the brand row is hidden */}
           <div className="hidden md:block min-w-0">
             <h1 className="text-[15px] font-black text-slate-900 leading-tight truncate">
-              {pageTitle || 'SpendDesk'}
+              {pageTitle || 'SpendReserve'}
             </h1>
             {pageSubtitle && (
               <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5 md:text-xs">
@@ -390,6 +397,14 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                       </div>
                     </button>
+
+                    <FamilyAccountSwitcher
+                      userId={user?.id}
+                      activeOwnerId={familyActiveOwnerId}
+                      onSwitch={onSwitchFamilyAccount || (() => {})}
+                      onExit={onExitFamilyAccount || (() => {})}
+                      onClose={() => setIsProfileOpen(false)}
+                    />
 
                     {/* Settings */}
                     <button

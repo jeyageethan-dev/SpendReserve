@@ -38,7 +38,7 @@ interface TransactionModalProps {
   onClose: () => void;
   /** Returns false when the save was refused (e.g. Google Sheet setup is
    *  required) — the form must then stay open with everything the user typed. */
-  onSave: (tx: Omit<Transaction, 'id' | 'createdAt'> & { id?: string; sendSmsTo?: string; receiptImage?: string }) => boolean | void;
+  onSave: (tx: Omit<Transaction, 'id' | 'createdAt'> & { id?: string; sendSmsTo?: string; receiptImage?: string }) => boolean | void | Promise<boolean | void>;
   editingTransaction?: Transaction | null;
   defaultType?: TransactionType;
   defaultAlertPhone?: string;
@@ -259,49 +259,56 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setAmountStr((num + addVal).toString());
   };
 
-  const handleSubmit = (e?: React.FormEvent | React.MouseEvent) => {
+  const submitRunning = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const handleSubmit = async (e?: React.FormEvent | React.MouseEvent) => {
     if (e) e.preventDefault();
     const parsed = parseFloat(amountStr);
-    if (isNaN(parsed) || parsed <= 0) {
+    if (submitRunning.current || !Number.isFinite(parsed) || parsed <= 0) {
       return;
     }
 
     const txDate = date || defaultDate || getLocalDateString();
     const nowTime = new Date().toTimeString().substring(0, 8);
 
-    triggerFeedback('success');
+    submitRunning.current = true;
+    setSaving(true);
+    try {
+      const saved = await onSave({
+        id: editingTransaction ? editingTransaction.id : undefined,
+        type,
+        amount: parsed,
+        category,
+        paymentMethod,
+        date: txDate,
+        // Editing is a content update, not a new transaction. Keep the original
+        // event time so the record stays in its existing chronological position.
+        time: editingTransaction?.time || nowTime,
+        notes: notes.trim(),
+        receiptImage: receiptImage || undefined,
+        sendSmsTo: defaultAlertPhone ? defaultAlertPhone : undefined,
+        // A carry row that is edited keeps its identity: the flag is preserved
+        // (flag OR the "Yesterday balance continued…" note — the sheet round
+        // trip strips the flag) unless the user switches the type away from
+        // Cash In. Losing it here made the row count as brand-new income in
+        // every later balance walk — the root cause of yesterday's balance
+        // being re-added on top of today's.
+        isCarryForward:
+          type === 'cash_added' &&
+          (isCarryForwardTx || isCarryForwardTransaction(editingTransaction))
+            ? true
+            : undefined,
+      });
 
-    const saved = onSave({
-      id: editingTransaction ? editingTransaction.id : undefined,
-      type,
-      amount: parsed,
-      category,
-      paymentMethod,
-      date: txDate,
-      // Editing is a content update, not a new transaction. Keep the original
-      // event time so the record stays in its existing chronological position.
-      time: editingTransaction?.time || nowTime,
-      notes: notes.trim(),
-      receiptImage: receiptImage || undefined,
-      sendSmsTo: defaultAlertPhone ? defaultAlertPhone : undefined,
-      // A carry row that is edited keeps its identity: the flag is preserved
-      // (flag OR the "Yesterday balance continued…" note — the sheet round
-      // trip strips the flag) unless the user switches the type away from
-      // Cash In. Losing it here made the row count as brand-new income in
-      // every later balance walk — the root cause of yesterday's balance
-      // being re-added on top of today's.
-      isCarryForward:
-        type === 'cash_added' &&
-        (isCarryForwardTx || isCarryForwardTransaction(editingTransaction))
-          ? true
-          : undefined,
-    });
-
-    // Refused (sheet setup required / write failed): keep the modal open so
-    // nothing the user entered is lost.
-    if (saved === false) return;
-
-    onClose();
+      if (saved === false) return;
+      triggerFeedback('success');
+      onClose();
+    } catch (error) {
+      console.error('Transaction save failed:', error);
+    } finally {
+      submitRunning.current = false;
+      setSaving(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -716,11 +723,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={currentAmountNum <= 0}
+            disabled={saving || currentAmountNum <= 0}
             className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 active:scale-[0.99] text-white rounded-2xl font-black text-sm shadow-md cursor-pointer disabled:opacity-40 transition-all flex items-center justify-center gap-2"
           >
             <CheckCircle2 className="w-4.5 h-4.5 text-emerald-200 stroke-[2.5]" />
-            <span>{editingTransaction ? 'Save Changes' : 'Save Transaction'}</span>
+            <span>{saving ? 'Saving…' : editingTransaction ? 'Save Changes' : 'Save Transaction'}</span>
           </button>
         </div>
 

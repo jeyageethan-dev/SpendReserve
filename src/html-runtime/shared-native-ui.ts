@@ -4,12 +4,12 @@ import { finishModalExit } from './interaction-motion';
 import './premium-design-system.css';
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
 
-type AccountAction = 'settings' | 'sheets' | 'theme' | 'signout';
+type AccountAction = 'settings' | 'sheets' | 'theme' | 'signout' | 'family';
 type AccountHandler = (action: AccountAction) => void;
 
 const checkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.6-5.2"/></svg>';
 const syncIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7a9 9 0 0 0-15-2L2 9m0-6v6h6M4 17a9 9 0 0 0 15 2l3-4m0 6v-6h-6"/></svg>';
-const menuIcons: Record<AccountAction, string> = {
+const menuIcons: Record<Exclude<AccountAction, 'family'>, string> = {
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>',
   sheets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>',
   theme: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
@@ -43,7 +43,7 @@ export function closeSharedHeaderPopovers(root: HTMLElement): void {
   });
 }
 
-export function openSharedAccountMenu(root: HTMLElement, onAction: AccountHandler): void {
+export function openSharedAccountMenu(root: HTMLElement, onAction: AccountHandler, showFamily = false): void {
   const app = root.querySelector<HTMLElement>('.app'); if (!app) return;
   const shell = root.closest('.ns-route')
     ? root.ownerDocument.querySelector<HTMLElement>('.native-shell-root')
@@ -85,6 +85,13 @@ export function openSharedAccountMenu(root: HTMLElement, onAction: AccountHandle
   // The source route sidebar is intentionally hidden beneath the persistent
   // shell. Appending there made the desktop account card clipped and visually
   // absent even though the trigger chevron changed state.
+  if (showFamily) {
+    const family = document.createElement('button');
+    family.type = 'button';
+    family.dataset.sdAccount = 'family';
+    family.textContent = 'Family Connect';
+    menu.querySelector('[data-sd-account="signout"]')?.before(family);
+  }
   popoverHost.append(menu);
   menu.tabIndex = -1;
   menu.focus({ preventScroll: true });

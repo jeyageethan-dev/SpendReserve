@@ -14,7 +14,9 @@ import { StagePersistence, supabaseStageTransport, validatedQAStageTransport, va
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, openTabDraft, type StorageLike, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
-import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild } from './auth-stage';
+import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild, cleanWorkspaceBuild, workspaceRoot } from './auth-stage';
+import { acceptFamilyInvitation, getFamilyAccessAvailability, FAMILY_ACCESS_ENABLED } from '../lib/familyAccess';
+import { fc12StagingWorkspaceBuild, isFc12StagingLocation, readFc12StagingConfig } from './fc12-staging';
 import { isProductionWorkspaceUrl, productionWorkspaceRoot } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
 import { manualSheetsSync } from './stage-manual-sheets-sync';
@@ -46,6 +48,7 @@ import { openRecordsCalendar, closeSharedHeaderPopovers, openSharedAccountMenu }
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
 import { createShellOverlaySynchronizer } from './shell-overlays';
 import './native-shell-preview.css';
+import '../../reserve.css';
 import './premium-design-system.css';
 
 type Route = 'dashboard' | 'records' | 'analytics' | 'lending' | 'integrations' | 'settings';
@@ -217,7 +220,7 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
   });
   if (push) {
     const url = new URL(location.href);
-    if(productionWorkspaceBuild&&next==='dashboard')url.searchParams.delete('route');else url.searchParams.set('route', next);
+    if(cleanWorkspaceBuild&&next==='dashboard')url.searchParams.delete('route');else url.searchParams.set('route', next);
     url.searchParams.delete('sub');
     if (next === 'integrations' && integrationsFromSettings) url.searchParams.set('from', 'settings');
     else url.searchParams.delete('from');
@@ -233,9 +236,12 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
 }
 
 async function start() {
-  if (productionWorkspaceBuild) {
+  if (fc12StagingWorkspaceBuild && !isFc12StagingLocation(new URL(location.href), readFc12StagingConfig(import.meta.env).origin)) {
+    throw Error('FC12 staging workspace entry is unavailable.');
+  }
+  if (cleanWorkspaceBuild) {
     const entry = new URL(location.href);
-    const app = new URL('app/', productionWorkspaceRoot);
+    const app = new URL('app/', workspaceRoot());
     const routes = new Map<string, Route>([
       ['dashboard', 'dashboard'], ['transactions', 'records'], ['analytics', 'analytics'],
       ['lend-borrow', 'lending'], ['integrations', 'integrations'], ['settings', 'settings'],
@@ -249,7 +255,7 @@ async function start() {
       }
     }
   }
-  if ('serviceWorker' in navigator && window.isSecureContext) {
+  if (!fc12StagingWorkspaceBuild && 'serviceWorker' in navigator && window.isSecureContext) {
     // Service-worker work is an enhancement only. Never hold the whole app
     // behind browser storage/network cleanup: Safari/old tabs can make
     // getRegistrations() or register() wait indefinitely.
@@ -291,6 +297,39 @@ async function start() {
   let stageRemoteBase:Awaited<ReturnType<typeof loadStageWorkspace>>|undefined;
   let disposeStage: (()=>void)|undefined;
   let stageInvalidated=false;
+  let connectedAccounts: ReturnType<typeof import('./native-family-access').mountNativeFamilyAccess> | undefined;
+  let workingInvite = false;
+  let familyAvailable = FAMILY_ACCESS_ENABLED && cleanWorkspaceBuild && !productionWorkspaceBuild;
+  const openConnectedAccounts = async () => {
+    if (!stageOwner || stageInvalidated || !familyAvailable) return;
+    const { mountNativeFamilyAccess } = await import('./native-family-access');
+    if (stageInvalidated) return;
+    connectedAccounts ??= mountNativeFamilyAccess(stageOwner.id);
+    connectedAccounts.open();
+  };
+  const acceptNativeFamilyInvitation = async () => {
+    if (workingInvite || stageInvalidated || !stageOwner || !familyAvailable || !cleanWorkspaceBuild) return;
+    let token: string | null;
+    try { token = sessionStorage.getItem('fc12-native-invitation'); }
+    catch { return; }
+    if (!token) return;
+    workingInvite = true;
+    try {
+      await acceptFamilyInvitation(token);
+      if (stageInvalidated) return;
+      sessionStorage.removeItem('fc12-native-invitation');
+      showSignatureToast(roots[active], 'Family connection accepted.', true, 'success');
+      await openConnectedAccounts();
+    } catch {
+      if (!stageInvalidated) {
+        sessionStorage.removeItem('fc12-native-invitation');
+        showSignatureToast(roots[active], 'This invitation could not be accepted.', false, 'error');
+      }
+    } finally {
+      workingInvite = false;
+    }
+  };
+
   let workspaceSave:StagePersistence|undefined;
   let workspaceAccess:WorkspaceAccess='local';
   let candidateEndpoint: 'spenddesk-workspace-candidate' | 'spenddesk-workspace-qa-canary' = 'spenddesk-workspace-candidate';
@@ -299,9 +338,9 @@ async function start() {
   const stageSyncLabel=()=>journal?.conflict||remoteChanged||saveConflict||saveUncertain?'Review':saveBusy?'Syncing':stageRemote==='offline'?'Offline':stageRemote==='unavailable'?'Review':workspaceSave?(journal?.hasDraft?'Pending':stageRemote==='current'?'Synced':'Checking'):'Local only';
   if(stage){
     const url=new URL(location.href);url.searchParams.delete('demo');url.searchParams.delete('add');
-    if(productionWorkspaceBuild){url.pathname=new URL('app/',productionWorkspaceRoot).pathname;url.searchParams.delete('stage');url.searchParams.delete('draft');if(url.searchParams.get('route')==='dashboard')url.searchParams.delete('route');}
+    if(cleanWorkspaceBuild){url.pathname=new URL('app/',workspaceRoot()).pathname;url.searchParams.delete('stage');url.searchParams.delete('draft');if(url.searchParams.get('route')==='dashboard')url.searchParams.delete('route');}
     history.replaceState(history.state,'',url);
-    const invalidate=()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth();};
+    const invalidate=()=>{stageInvalidated=true;connectedAccounts?.dispose();autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth();};
     const loaded=await loadStageWorkspace(invalidate);
     if(!loaded){invalidate();return;}
     disposeStage=loaded.dispose;stageOwner=loaded.user;stageRemoteBase=loaded;
@@ -332,7 +371,7 @@ async function start() {
         // account-scoped CAS RPC when the candidate edge function is delayed,
         // unavailable, or returns an older capability shape.
         if(workspaceAccess!=='local')workspaceSave=new StagePersistence(loaded.user,loaded.remote,workspaceAccess==='qa'?validatedQAStageTransport():validatedWorkspaceCandidateTransport(candidateEndpoint));
-        else if(productionWorkspaceBuild)workspaceSave=new StagePersistence(loaded.user,loaded.remote,supabaseStageTransport());
+        else if(cleanWorkspaceBuild)workspaceSave=new StagePersistence(loaded.user,loaded.remote,supabaseStageTransport());
         if(stageInvalidated){releaseLock?.();return;}
         if(workspaceSave&&journal.legacyConflict){
           try{journal=journal.recoverLegacyConflict();legacyRecovered=true;}catch{/* Preserve the original draft if recovery storage is unavailable. */}
@@ -387,7 +426,7 @@ async function start() {
       dashboard.openAddAction(action);
     },
   });
-  const productionDelivery=productionWorkspaceBuild
+  const productionDelivery=cleanWorkspaceBuild
     &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true'
     &&import.meta.env.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS==='true';
   // Bind production provider requests to the stage owner's actual session,
@@ -573,7 +612,7 @@ async function start() {
       if(error||!data||stageInvalidated)throw Error('Integration request not confirmed');
       return data;
     };
-    const managedSheets=managedSheetsPilot||(productionWorkspaceBuild
+    const managedSheets=managedSheetsPilot||(cleanWorkspaceBuild
       &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true');
     const canUseSheets=managedSheets||canUseQAIntegrations(workspaceAccess);
     const canUseFullDelivery=productionDelivery||canUseQAIntegrations(workspaceAccess)&&!managedSheetsPilot;
@@ -1902,12 +1941,13 @@ async function start() {
         // Do not invoke the legacy route/session handlers for an authenticated stage.
         openSharedAccountMenu(roots[active], action=>{
           if(action==='signout'){signOutFromProfile?.();return;}
+          if(action==='family'){void openConnectedAccounts();return;}
           if(action==='theme'){applyThemePreference(resolveTheme(readThemePreference())==='dark'?'light':'dark');return;}
           if(action==='settings'||action==='sheets'){
             setActive(action==='settings'?'settings':'integrations',true);
             if(!workspaceSave)showSignatureToast(roots[active],'Cloud settings are read-only in this session.',false,signatureKind('Local preview',false));
           }
-        });
+        }, familyAvailable);
         const account=shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing) .sd-native-profile');
         const profile=engine.store.getState().workspace?.profile;
         const name=account?.querySelector('b');const email=account?.querySelector('span');
@@ -1941,6 +1981,15 @@ async function start() {
     scheduleProjection();
   };
 
+  if (stageOwner && productionWorkspaceBuild && FAMILY_ACCESS_ENABLED) {
+    void getFamilyAccessAvailability().then(available => {
+      if (stageInvalidated) return;
+      familyAvailable = available;
+      return acceptNativeFamilyInvitation();
+    });
+  } else {
+    void acceptNativeFamilyInvitation();
+  }
   const unsubscribe = engine.store.subscribe(updateAll);
   restoreNativeLocation=(route:Route,sub:string|null,reset=false)=>{
     if(reset)subpageHistoryDepth.integrations=0;
@@ -2029,7 +2078,7 @@ async function start() {
     dockObserver.disconnect();
     window.removeEventListener('popstate', onPopState);
     registerPersistentShellNavigator(null);
-    unsubscribe();cancelAnimationFrame(projectionFrame);window.clearTimeout(projectionRetry);document.removeEventListener('sd-modal-exit-complete',onModalExitComplete);window.clearTimeout(routeMotionTimer);refreshRouteProjection=null;
+    connectedAccounts?.dispose();unsubscribe();cancelAnimationFrame(projectionFrame);window.clearTimeout(projectionRetry);document.removeEventListener('sd-modal-exit-complete',onModalExitComplete);window.clearTimeout(routeMotionTimer);refreshRouteProjection=null;
     themeObserver.disconnect();
     modalObserver.disconnect();cancelAnimationFrame(modalFrame);document.removeEventListener('close',scheduleModalChrome,true);
     Object.values(roots).forEach(root => {

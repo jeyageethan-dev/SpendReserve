@@ -11,6 +11,9 @@ const storage = {
 };
 Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
 Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true });
+Object.defineProperty(globalThis, 'location', {
+  value: new URL('http://127.0.0.1:3000/html-runtime.html'), configurable: true,
+});
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
 
 const { SpendDeskApplicationEngine } = await import('../src/html-runtime/application-engine');

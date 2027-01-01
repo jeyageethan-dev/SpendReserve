@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { dedupeGoogleSpreadsheets } from '../lib/googleSheetsCollections';
+import { disconnectSecureGoogleSheets, getSecureGoogleSheetsStatus, isSecureGoogleSheetsEnabled, SECURE_GOOGLE_SHEETS_HANDLE, startSecureGoogleSheetsConnection } from '../lib/secureGoogleSheets';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   ArrowLeft,
   FileSpreadsheet, 
@@ -45,10 +47,11 @@ interface SheetManagerViewProps {
   onBack: () => void;
   accessToken: string | null;
   activeSheet: GoogleSheetMeta | null;
-  onSetActiveSheet: (sheet: GoogleSheetMeta | null) => void;
+  onSetActiveSheet: (sheet: GoogleSheetMeta | null) => Promise<boolean> | void;
   onPushToSheet: () => Promise<unknown>;
   onPullFromSheet?: (sheetId?: string, token?: string) => Promise<unknown>;
   onSignInDirect?: () => void;
+  onSecureConnectionChanged?: (connected: boolean) => void;
   onExportCSV?: () => void;
   isSyncing?: boolean;
   totalTransactionsCount?: number;
@@ -73,6 +76,7 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
   onPushToSheet,
   onPullFromSheet,
   onSignInDirect = () => undefined,
+  onSecureConnectionChanged,
   onExportCSV = () => undefined,
   isSyncing = false,
   totalTransactionsCount = 0,
@@ -89,95 +93,93 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
   const [newTitle, setNewTitle] = useState('SpendDesk - Cash & Card');
   const [isCreating, setIsCreating] = useState(false);
   const [deletingSheetId, setDeletingSheetId] = useState<string | null>(null);
-  const [webhookInput, setWebhookInput] = useState(() => loadStoredWebhookUrl());
+  const [webhookInput, setWebhookInput] = useState(() => loadStoredWebhookUrl(storageEmail));
   const [copiedScript, setCopiedScript] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Auto load Drive sheets when switching to 'drive' tab or on account change
-  useEffect(() => {
-    if (activeTab === 'drive') {
-      loadDriveSheets();
-    }
-  }, [activeTab, storageEmail]);
+  const secureSheets = isSecureGoogleSheetsEnabled();
+  const secureConnected = accessToken === SECURE_GOOGLE_SHEETS_HANDLE;
+  const [connectionBusy, setConnectionBusy] = useState(false);
+  const liveToken = secureSheets
+    ? (secureConnected ? accessToken : null)
+    : (accessToken && accessToken !== 'local_token' && !accessToken.startsWith('eyJ') ? accessToken : null);
 
+  const listRequest = useRef<AbortController | null>(null);
   const loadDriveSheets = async () => {
-    if (spreadsheets.length === 0) {
-      setLoadingList(true);
-    }
+    listRequest.current?.abort();
+    const request = new AbortController();
+    listRequest.current = request;
+    setLoadingList(true);
     setErrorMsg('');
-
-    // If logged in with Google token, query the live Google Drive for THIS account
-    if (accessToken && accessToken !== 'local_token' && !accessToken.startsWith('eyJ')) {
-      try {
-        const driveItems = await listUserSpreadsheets(accessToken);
-        // Strictly deduplicate by id
-        const uniqueDriveMap = new Map<string, DriveSpreadsheetItem>();
-        driveItems.forEach((item) => {
-          if (item?.id) uniqueDriveMap.set(item.id.trim(), item);
-        });
-
-        const list = Array.from(uniqueDriveMap.values());
+    try {
+      if (liveToken && storageEmail) {
+        const list = dedupeGoogleSpreadsheets(await listUserSpreadsheets(liveToken));
+        if (request.signal.aborted) return;
         setSpreadsheets(list);
-
-        // If no sheet is currently connected, auto-connect the best matching Drive sheet!
-        if (!activeSheet && list.length > 0) {
-          const autoMatch = list.find((s) => /spenddesk|cash|wallet|money/i.test(s.name)) || list[0];
-          if (autoMatch) {
-            const autoMeta: GoogleSheetMeta = {
-              id: autoMatch.id,
-              name: autoMatch.name,
-              url: autoMatch.webViewLink || `https://docs.google.com/spreadsheets/d/${autoMatch.id}/edit`,
-              lastSyncedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            };
-            onSetActiveSheet(autoMeta);
-            saveKnownSpreadsheet(autoMeta, storageEmail);
+        if (!secureSheets) {
+          for (const item of list) {
+            saveKnownSpreadsheet({ id: item.id, name: item.name, url: item.webViewLink, modifiedTime: item.modifiedTime }, storageEmail);
           }
         }
-
-        // Cache exclusively for this user email
-        if (storageEmail) {
-          list.forEach((item) => {
-            saveKnownSpreadsheet({
-              id: item.id,
-              name: item.name,
-              url: item.webViewLink,
-              modifiedTime: item.modifiedTime,
-            }, storageEmail);
-          });
-        }
-        setLoadingList(false);
         return;
-      } catch (err: any) {
-        console.warn('Google Drive list error:', err);
       }
+    } catch (error) {
+      if (request.signal.aborted) return;
+      setErrorMsg(friendlySheetErrorMessage(error));
+    } finally {
+      if (!request.signal.aborted) setLoadingList(false);
     }
 
-    // Offline / No token: show ONLY this account's saved spreadsheets
-    const localKnown = loadKnownSpreadsheets(storageEmail);
-    const uniqueLocal = new Map<string, DriveSpreadsheetItem>();
-    localKnown.forEach((k) => {
-      if (k?.id) {
-        uniqueLocal.set(k.id.trim(), {
-          id: k.id,
-          name: k.name,
-          webViewLink: k.url,
-          modifiedTime: k.modifiedTime,
-        });
-      }
+    if (secureSheets) {
+      setSpreadsheets([]);
+      return;
+    }
+
+    const known = loadKnownSpreadsheets(storageEmail).map((sheet) => ({
+      id: sheet.id, name: sheet.name, webViewLink: sheet.url, modifiedTime: sheet.modifiedTime,
+    }));
+    if (activeSheet) known.push({
+      id: activeSheet.id, name: activeSheet.name, webViewLink: activeSheet.url, modifiedTime: undefined,
     });
+    setSpreadsheets(dedupeGoogleSpreadsheets(known));
+  };
 
-    if (activeSheet && !uniqueLocal.has(activeSheet.id.trim())) {
-      uniqueLocal.set(activeSheet.id.trim(), {
-        id: activeSheet.id,
-        name: activeSheet.name,
-        webViewLink: activeSheet.url,
-        modifiedTime: new Date().toISOString(),
-      });
+  useEffect(() => {
+    if (activeTab !== 'drive') return;
+    void loadDriveSheets();
+    return () => listRequest.current?.abort();
+  }, [activeTab, liveToken, storageEmail]);
+
+  const handleSecureConnect = async () => {
+    setConnectionBusy(true);
+    setErrorMsg('');
+    try {
+      await startSecureGoogleSheetsConnection();
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not connect Google Sheets.');
+      setConnectionBusy(false);
     }
+  };
 
-    setSpreadsheets(Array.from(uniqueLocal.values()));
-    setLoadingList(false);
+  const handleSecureDisconnect = async () => {
+    setConnectionBusy(true);
+    setErrorMsg('');
+    try {
+      const result = await disconnectSecureGoogleSheets();
+      if (!result.disconnected || (await getSecureGoogleSheetsStatus()).connected) {
+        throw new Error('Google Sheets disconnection could not be confirmed.');
+      }
+      listRequest.current?.abort();
+      setSpreadsheets([]);
+      onSetActiveSheet(null);
+      onSecureConnectionChanged?.(false);
+      setSuccessMsg('Google Sheets account disconnected.');
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not disconnect Google Sheets.');
+    } finally {
+      setConnectionBusy(false);
+    }
   };
 
   const handleCreateNewSheet = async () => {
@@ -198,13 +200,13 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
         created = await createMoneyTrackerSpreadsheet(token, title);
       } catch (err: any) {
         const errStr = String(err?.message || err);
-        if (
+        if (!secureSheets && (
           errStr.includes('401') || 
           errStr.includes('403') || 
           errStr.includes('UNAUTHENTICATED') || 
           errStr.includes('INSUFFICIENT') ||
           errStr.includes('PERMISSION_DENIED')
-        ) {
+        )) {
           try { localStorage.removeItem('money_tracker_access_token'); } catch (e) {}
           token = await requestGoogleAccessToken(true, 'sheet_manager_create_retry');
           created = await createMoneyTrackerSpreadsheet(token, title);
@@ -222,7 +224,7 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
 
       // Save to known spreadsheets registry strictly for this user account
       saveKnownSpreadsheet(newMeta, storageEmail);
-      onSetActiveSheet(newMeta);
+      void onSetActiveSheet(newMeta);
 
       // Instantly add to Drive spreadsheet list
       setSpreadsheets((prev) => [
@@ -237,8 +239,6 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
 
       setSuccessMsg(`Created "${created.name}" and connected!`);
       onNotification?.(`Created "${created.name}" in Google Drive!`, 'success');
-
-      try { await onPushToSheet(); } catch (e) { console.warn(e); }
 
       if (created.url) {
         window.open(created.url, '_blank');
@@ -269,13 +269,13 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
       lastSyncedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
     saveKnownSpreadsheet(meta, storageEmail);
-    onSetActiveSheet(meta);
+    const sync = onSetActiveSheet(meta);
     setSuccessMsg(`Connected to "${item.name}"! Syncing records...`);
     onNotification?.(`Connected to "${item.name}"!`, 'success');
     setActiveTab('sheets');
     try {
-      await onPushToSheet();
-      setSuccessMsg(`Connected to "${item.name}"! All records synced to sheet.`);
+      const confirmed = await sync;
+      setSuccessMsg(confirmed ? `Connected to "${item.name}"! All records synced to sheet.` : `Linked "${item.name}". Sync has not been confirmed.`);
     } catch (e: any) {
       console.warn('Push on select error:', e);
     }
@@ -283,7 +283,7 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
 
   const handleSaveWebhook = () => {
     const url = webhookInput.trim();
-    saveStoredWebhookUrl(url);
+    saveStoredWebhookUrl(url, storageEmail);
     setSuccessMsg(url ? 'Apps Script Webhook URL saved successfully!' : 'Webhook URL cleared.');
     onNotification?.(url ? 'Webhook URL saved.' : 'Webhook cleared.', 'info');
   };
@@ -387,7 +387,7 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
                       </span>
                     </span>
                   ) : (
-                    'Choose a Google Sheet as your personal backup ledger'
+                    'Sheets sync is optional. Choose a spreadsheet when you are ready. Your records remain in this browser and can sync to your SpendReserve account when signed in.'
                   )}
                 </p>
               </div>
@@ -603,7 +603,7 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
                       </h4>
                       <button
                         type="button"
-                        onClick={loadDriveSheets}
+                        onClick={() => void loadDriveSheets()}
                         disabled={loadingList}
                         className="text-[11px] font-semibold text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer md:text-xs"
                       >
@@ -613,7 +613,7 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
                     </div>
 
                     {/* If not signed in to Google, show quick connection banner */}
-                    {(!accessToken || accessToken === 'local_token' || accessToken.startsWith('eyJ')) && (
+                    {!secureSheets && !liveToken && (
                       <div className="p-3.5 bg-emerald-50/80 border border-emerald-200/90 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
                         <div className="flex items-center gap-2">
                           <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -628,6 +628,21 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
                         >
                           Sign in with Google
                         </button>
+                      </div>
+                    )}
+
+                    {secureSheets && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                          disabled={connectionBusy || !storageEmail} onClick={handleSecureConnect}>
+                          {secureConnected ? 'Switch account' : 'Connect Google Sheets'}
+                        </button>
+                        {secureConnected && (
+                          <button type="button" className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold disabled:opacity-50"
+                            disabled={connectionBusy} onClick={handleSecureDisconnect}>
+                            Disconnect Google account
+                          </button>
+                        )}
                       </div>
                     )}
 

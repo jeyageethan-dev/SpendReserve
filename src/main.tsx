@@ -1,6 +1,9 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import RedesignedApp from './redesigned-ui/RedesignedApp.tsx';
+import { applyThemePreference, readThemePreference } from './design-system/theme';
+
+applyThemePreference(readThemePreference(), false);
 
 // THE UI IS STORED IN THE BROWSER, ON PURPOSE.
 // public/sw.js caches the app shell so a later open - with no wifi, no data,

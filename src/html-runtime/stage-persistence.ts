@@ -79,7 +79,7 @@ export class StagePersistence {
     try {
       if(await this.transport.currentOwner()!==this.user.id)throw Error('Account changed.');
       if(!this.pending&&!this.hasChanges(draft))return 'unchanged';
-      const candidate=buildStageCandidate(this.user,this.base,draft,this.pending?.updatedAt??Date.now());
+      const candidate=buildStageCandidate(this.user,this.base,draft,this.pending?.updatedAt ?? Math.max(Date.now(), (this.base?.updatedAt ?? 0) + 1));
       if(this.pending&&!sameSnapshot(candidate,this.pending))throw Error('Resolve the previous save before editing or reloading.');
       this.pending=candidate;
       const status=await this.transport.compareAndSave(this.user.id,this.base,candidate);

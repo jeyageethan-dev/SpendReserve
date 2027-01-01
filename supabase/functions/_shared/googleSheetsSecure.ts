@@ -15,11 +15,14 @@ const fromBase64Url = (value: string) => {
 const corsOrigin = (() => {
   const appOrigin = Deno.env.get('APP_ORIGIN');
   if (!appOrigin) return 'https://jeyageethan-dev.github.io';
-  return 'https://jeyageethan-dev.github.io';
+  try {
+    if (/^https?:\/\//i.test(appOrigin)) return new URL(appOrigin).origin;
+  } catch { /* Invalid configuration must deny browser access. */ }
+  return null;
 })();
 
-export const corsHeaders = {
-  'Access-Control-Allow-Origin': corsOrigin,
+export const corsHeaders: Record<string, string> = {
+  ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };

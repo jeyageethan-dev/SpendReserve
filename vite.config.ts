@@ -418,27 +418,71 @@ const nativeShellFavicon = { name: 'spenddesk-native-shell-favicon', transformIn
   if (!context.path.endsWith('/app/index.html') && !context.path.endsWith('/native-shell-preview.html')) return html;
   return html.replace('<title>SpendDesk</title>', '<link rel="icon" type="image/png" href="/SpendReserve/sr-light-padded.png?v=66"><link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="/SpendReserve/sr-dark-padded.png?v=66"><link rel="apple-touch-icon" href="/SpendReserve/sr-light-padded.png?v=66"><meta name="application-name" content="SpendReserve"><title>SpendReserve</title>');
 }}};
+function removePrebuiltEntry(html: string): string {
+  return html
+    .replace(/<script type="module" src="\/src\/main\.tsx"><\/script>/g, '')
+    .replace(/<script type="module" crossorigin src="[^"]*\/assets\/[^"]+"><\/script>/g, '')
+    .replace(/<link rel="(?:modulepreload|stylesheet)" crossorigin href="[^"]*\/assets\/[^"]+">/g, '');
+}
+
 const releaseRehearsalEntry = {
-  name: 'spenddesk-release-rehearsal-entry',
+  name: 'spendreserve-release-rehearsal-entry',
   transformIndexHtml: {
     order: 'pre' as const,
     handler(html: string, context: { path: string }) {
       if (context.path !== '/index.html' && context.path !== '/welcome/index.html') return html;
-      return html.replace(
-        '<script type="module" src="/src/main.tsx"></script>',
-        '<a href="./authentication.html?stage=auth&amp;draft=1&amp;page=signin">Open SpendDesk</a>' +
-          '<script>location.replace(new URL("./authentication.html?stage=auth&draft=1&page=signin", location.href).href)</script>',
-      );
+      const authPath = context.path === '/index.html' ? './authentication.html' : '../authentication.html';
+      return removePrebuiltEntry(html).replace('</body>',
+        `<a href="${authPath}?stage=auth&amp;draft=1&amp;page=signin">Open SpendReserve</a>` +
+        `<script>location.replace(new URL("${authPath}?stage=auth&draft=1&page=signin", location.href).href)</script></body>`);
     },
   },
 };
-const productionRolloutEntry = {
-  name: 'spenddesk-production-rollout-entry',
+
+const sourceWorkspaceEntry = {
+  name: 'spendreserve-source-root-entry',
   transformIndexHtml: {
     order: 'pre' as const,
     handler(html: string, context: { path: string }) {
-      if (context.path !== '/index.html' && context.path !== '/welcome/index.html') return html;
-      return html.replace('/src/main.tsx', '/src/html-runtime/production-entry.tsx');
+      if (context.path !== '/index.html') return html;
+      return removePrebuiltEntry(html)
+        .replace('</head>', '<script type="module" src="/src/html-runtime/production-entry.tsx"></script></head>');
+    },
+  },
+};
+
+const sourceCleanAuthentication = {
+  name: 'spendreserve-source-clean-authentication',
+  transformIndexHtml: {
+    order: 'pre' as const,
+    handler(html: string, context: { path: string }) {
+      if (!['/login/index.html', '/signup/index.html'].includes(context.path)) return html;
+      return removePrebuiltEntry(html)
+        .replace('</head>', '<script type="module" src="/src/html-runtime/authentication-runtime.ts"></script></head>');
+    },
+  },
+};
+
+const sourceLegalEntry = {
+  name: 'spendreserve-source-legal-entry',
+  transformIndexHtml: {
+    order: 'pre' as const,
+    handler(html: string, context: { path: string }) {
+      if (!['/terms.html', '/privacy.html'].includes(context.path)) return html;
+      return removePrebuiltEntry(html)
+        .replace('</body>', '<script type="module" src="/src/html-runtime/legal-entry.ts"></script></body>');
+    },
+  },
+};
+
+const sourceFoundationEntry = {
+  name: 'spendreserve-source-foundation-entry',
+  transformIndexHtml: {
+    order: 'pre' as const,
+    handler(html: string, context: { path: string }) {
+      if (context.path !== '/html-runtime.html') return html;
+      return removePrebuiltEntry(html)
+        .replace('</head>', '<script type="module" src="/src/html-runtime/entry.ts"></script></head>');
     },
   },
 };
@@ -446,14 +490,25 @@ const productionRolloutEntry = {
 export default defineConfig(({ mode, command }) => {
   const releaseRehearsal = command === 'build' && mode === 'release-rehearsal';
   const productionRollout = command === 'build' && mode === 'production-rollout';
+  const isolatedFc12 = command === 'build' && mode === 'fc12-isolated';
+  const hostedFc12 = command === 'build' && mode === 'fc12-staging';
+  const singleWorkspace = isolatedFc12;
   return {
-    base: mode === 'production' || releaseRehearsal || productionRollout ? './' : '/',
-    plugins: [releaseRehearsal && releaseRehearsalEntry, productionRollout && productionRolloutEntry, nativeStageDevEntry, react(), nativeShellPreview, nativeShellFavicon, nativeDashboardRuntime, nativeRecordsRuntime, nativeAnalyticsRuntime, nativeLendingRuntime, nativeSettingsRuntime, nativeIntegrationsRuntime, nativeAuthenticationRuntime],
+    base: mode === 'production' || releaseRehearsal || productionRollout || hostedFc12 ? './' : '/',
+    plugins: [releaseRehearsal && releaseRehearsalEntry, (singleWorkspace || productionRollout || hostedFc12) && sourceWorkspaceEntry, hostedFc12 && sourceCleanAuthentication, hostedFc12 && sourceLegalEntry, sourceFoundationEntry, nativeStageDevEntry, react(), nativeShellPreview, nativeShellFavicon, nativeDashboardRuntime, nativeRecordsRuntime, nativeAnalyticsRuntime, nativeLendingRuntime, nativeSettingsRuntime, nativeIntegrationsRuntime, nativeAuthenticationRuntime],
     build: {
+      copyPublicDir: !singleWorkspace && !hostedFc12,
       // The existing React entry remains the rollback/regression path. The
       // native entry proves Vite can ship a direct HTML screen without React.
       rollupOptions: {
-        input: {
+        input: singleWorkspace ? { app: path.resolve(__dirname, 'index.html') } : hostedFc12 ? {
+          app: path.resolve(__dirname, 'index.html'),
+          'workspace-app': path.resolve(__dirname, 'app/index.html'),
+          login: path.resolve(__dirname, 'login/index.html'),
+          signup: path.resolve(__dirname, 'signup/index.html'),
+          terms: path.resolve(__dirname, 'terms.html'),
+          privacy: path.resolve(__dirname, 'privacy.html'),
+        } : {
           app: path.resolve(__dirname, 'index.html'),
           welcome: path.resolve(__dirname, 'welcome/index.html'),
           'html-runtime': path.resolve(__dirname, 'html-runtime.html'),

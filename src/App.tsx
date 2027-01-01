@@ -1,3 +1,4 @@
+import { getSecureGoogleSheetsStatus, isSecureGoogleSheetsEnabled, SECURE_GOOGLE_SHEETS_HANDLE } from './lib/secureGoogleSheets';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
   initAuthListener,
@@ -37,6 +38,9 @@ import {
   loadStoredBudgetConfig,
   saveStoredBudgetConfig,
   loadStoredWebhookUrl,
+  loadStoredDailyRefresh,
+  loadStoredLockedDate,
+  saveStoredDailyRefresh,
   loadStoredLendItems,
   saveStoredLendItems,
   loadStoredAlertPhone,
@@ -52,9 +56,7 @@ import {
   mergeGuestDataIntoUser,
   UserProfile,
   saveSheetTransactions,
-  loadSheetTransactions,
   saveSheetLendItems,
-  loadSheetLendItems,
   clearSheetCache,
   saveKnownSpreadsheet,
   loadDeletedTxIds,
@@ -65,6 +67,7 @@ import {
   markLendIdsDeleted,
   unmarkLendIdDeleted,
   exportFullBackupJson,
+  importFullBackupJson,
   saveLastUserEmail,
   loadLastUserEmail
 } from './lib/storage';
@@ -85,7 +88,6 @@ import {
   overwriteLendItemsInSheet, 
   fetchAllTransactionsFromSheet, 
   fetchAllLendItemsFromSheet, 
-  listUserSpreadsheets, 
   requestGoogleAccessToken,
   fetchGoogleUserInfo,
   syncViaWebhook,
@@ -105,7 +107,8 @@ import {
 } from './lib/telegramAlert';
 import { createTelegramLink, getTelegramLinkStatus, TelegramLinkStatus } from './lib/telegramConnect';
 import { sendNativePushAlert } from './lib/webPush';
-import { CloudWorkspace, fetchCloudWorkspace, saveCloudWorkspace, subscribeToCloudWorkspace, unsubscribeFromCloudWorkspace } from './lib/cloudWorkspace';
+import { FAMILY_ACCESS_ENABLED as FAMILY_ACCESS_RELEASE_ENABLED, fetchFamilyProjection, acceptFamilyInvitation, performDelegatedTransaction, FamilyAccessError, FamilyPermissions, DelegatedTransactionOperation } from './lib/familyAccess';
+import { CloudWorkspace, CloudWorkspaceConflict, fetchCloudWorkspace, saveCloudWorkspace, subscribeToCloudWorkspace, unsubscribeFromCloudWorkspace } from './lib/cloudWorkspace';
 import { AuthProgressOverlay } from './components/AuthProgressOverlay';
 import {
   beginOAuthExchange,
@@ -147,7 +150,6 @@ import { AdjustBalanceModal } from './components/AdjustBalanceModal';
 import { OutOfWalletModal } from './components/OutOfWalletModal';
 import { SessionExpiredModal, SessionNoticeKind } from './components/SessionExpiredModal';
 import { SheetSetupModal, SheetSetupPhase } from './components/SheetSetupModal';
-import { SplashScreen } from './components/SplashScreen';
 import { SignInScreen } from './components/SignInScreen';
 import { BottomNav } from './components/BottomNav';
 import { Sidebar } from './components/Sidebar';
@@ -167,6 +169,8 @@ import {
   FileSpreadsheet,
   Plus
 } from 'lucide-react';
+
+const FAMILY_ACCESS_ENABLED = FAMILY_ACCESS_RELEASE_ENABLED && import.meta.env.MODE !== 'production-rollout';
 
 const LAST_OFFLINE_WORKSPACE_KEY = 'money_tracker_last_offline_workspace_v1';
 const PENDING_SHEET_PUSH_KEY = 'spenddesk_pending_sheet_push_v1';
@@ -316,33 +320,14 @@ export default function App() {
   const [categories, setCategories] = useState<CategoryDef[]>(() => loadStoredCategoryDefs(initialScope));
   const [currency, setCurrency] = useState<string>('Rs');
 
-  const [currentDateStr, setCurrentDateStr] = useState<string>(() => {
-    try {
-      if (localStorage.getItem('spenddesk_daily_refresh') === 'off') {
-        const locked = localStorage.getItem('spenddesk_locked_date');
-        if (locked) return locked;
-      }
-    } catch {}
-    return getLocalDateString();
-  });
+  const [currentDateStr, setCurrentDateStr] = useState<string>(() =>
+    (!loadStoredDailyRefresh(initialScope) && loadStoredLockedDate(initialScope)) || getLocalDateString());
 
-  // Daily refresh: when ON (default) the dashboard rolls over to the new day automatically
-  // (today's spend / balance figures start fresh each day). When switched OFF, date is frozen and will NOT roll over.
-  const [dailyRefresh, setDailyRefresh] = useState<boolean>(() => {
-    try { return localStorage.getItem('spenddesk_daily_refresh') !== 'off'; } catch { return true; }
-  });
+  const [dailyRefresh, setDailyRefresh] = useState<boolean>(() => loadStoredDailyRefresh(initialScope));
   const handleUpdateDailyRefresh = (enabled: boolean) => {
     setDailyRefresh(enabled);
-    try {
-      localStorage.setItem('spenddesk_daily_refresh', enabled ? 'on' : 'off');
-      if (!enabled) {
-        localStorage.setItem('spenddesk_locked_date', currentDateStr);
-      } else {
-        localStorage.removeItem('spenddesk_locked_date');
-        const fresh = getLocalDateString();
-        setCurrentDateStr(fresh);
-      }
-    } catch {}
+    saveStoredDailyRefresh(enabled, currentUserEmail, currentDateStr);
+    if (enabled) setCurrentDateStr(getLocalDateString());
   };
   const [userProfile, setUserProfile] = useState<UserProfile>(() => loadStoredProfile());
 
@@ -442,6 +427,21 @@ export default function App() {
   // session — this card is where the new password is chosen.
   const [isRecoveryOpen, setIsRecoveryOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<'main' | 'categories' | 'preferences' | 'budget' | 'cloud' | 'data' | 'about' | 'profile'>('main');
+  const [familyActiveOwnerId, setFamilyActiveOwnerId] = useState<string | null>(null);
+  const [familyPermissions, setFamilyPermissions] = useState<FamilyPermissions | null>(null);
+  const [familyWorkspaceRevision, setFamilyWorkspaceRevision] = useState(0);
+  const familyTarget = useRef<string | null>(null);
+  const familySessionActor = useRef<string | null>(null);
+  const familyView = useRef(0);
+  const ownCurrencyBeforeFamily = useRef<string | null>(null);
+  const familyActionRunning = useRef(false);
+  const familyRetry = useRef<{
+    target: string; operation: DelegatedTransactionOperation; revision: number; request: string;
+    transaction?: Record<string, unknown>; id?: string; fingerprint: string;
+  } | null>(null);
+  const [familySwitchLoading, setFamilySwitchLoading] = useState(false);
+  const familyInviteHandledRef = useRef<string | null>(null);
+  const isFamilyReadOnly = Boolean(familyActiveOwnerId);
   const [deleteCandidate, setDeleteCandidate] = useState<Transaction | null>(null);
   const [selectedTransactionIds, setSelectedTransactionIds] = useState<string[]>([]);
   // Friendly "set up your Google Sheet" popup. Replaces the raw Google API
@@ -449,18 +449,14 @@ export default function App() {
   const [sheetSetupPhase, setSheetSetupPhase] = useState<SheetSetupPhase | null>(null);
   const [sheetSetupMessage, setSheetSetupMessage] = useState<string | undefined>(undefined);
 
-  // Branded splash — EVERY load and every refresh, then gone again. It used to
-  // be gated by a sessionStorage flag, so only the first visit of a tab ever
-  // saw it; a reload dropped straight into the dashboard with no beat.
-  const [splashVisible, setSplashVisible] = useState<boolean>(true);
-
-  useEffect(() => {
-    if (!splashVisible) return;
-    const timer = window.setTimeout(() => {
-      setSplashVisible(false);
-    }, 1900);
-    return () => window.clearTimeout(timer);
-  }, [splashVisible]);
+  const invalidateFamilySession = useCallback((actor: string | null) => {
+    if (familySessionActor.current === actor) return;
+    familySessionActor.current = actor;
+    familyView.current++;
+    familyRetry.current = null;
+    familyInviteHandledRef.current = null;
+    setFamilySwitchLoading(false);
+  }, []);
 
   // Status & Syncing
   const [isSyncing, setIsSyncing] = useState(false);
@@ -469,6 +465,7 @@ export default function App() {
   const [cloudWorkspaceRevision, setCloudWorkspaceRevision] = useState(0);
   const [pendingSheetPushEmail, setPendingSheetPushEmail] = useState<string | null>(loadPendingSheetPushEmail);
   const cloudVersionRef = useRef(0);
+  const confirmedCloudBase = useRef<{ email: string; workspace: CloudWorkspace | null } | null>(null);
   const cloudSyncTimerRef = useRef<number | null>(null);
   // The account that currently owns this device's Google credentials. Used to
   // drop the previous account's token the moment a different account signs in.
@@ -476,7 +473,7 @@ export default function App() {
   const queueSheetPushRef = useRef<((snapshot?: { transactions: Transaction[]; lendItems: LendItem[] }) => void) | null>(null);
   const suppressNextCloudSyncRef = useRef(false);
 
-  const showNotification = (message: string, type: 'success' | 'info' | 'error' = 'success') => {
+  const showNotification = useCallback((message: string, type: 'success' | 'info' | 'error' = 'success') => {
     // Premium toast rules: one compact message at a time, never the same
     // one stacked twice, quick dismissal for ordinary confirmations and a
     // longer life for errors the user still has to read.
@@ -485,7 +482,7 @@ export default function App() {
     setTimeout(() => {
       setNotification((curr) => (curr?.message === message ? null : curr));
     }, visibleFor);
-  };
+  }, []);
 
   // Raise the connection-lost popup for a genuine loss of sync capability.
   //   'session' - the sign-in itself is gone (cloud + sheet both pause),
@@ -553,6 +550,7 @@ export default function App() {
         const email = account.email;
         if (!email) return;
         const key = email.trim().toLowerCase();
+        invalidateFamilySession(account.id);
 
         // A different account just took over this device: drop the previous
         // account's Google token so no credential leaks across accounts.
@@ -583,11 +581,12 @@ export default function App() {
         writeAuthStatus('signed_in');
         setAuthStatus('signed_in');
 
-        if (ctx.providerToken) {
+        if (isNewAccount) setAccessToken(null);
+        if (!isSecureGoogleSheetsEnabled() && ctx.providerToken) {
           // Fresh Google token straight from the sign-in exchange (~1h life).
           setCachedWorkspaceToken(ctx.providerToken, undefined, key);
           setAccessToken(ctx.providerToken);
-        } else {
+        } else if (!isSecureGoogleSheetsEnabled()) {
           const cached = getCachedWorkspaceToken();
           if (cached) setAccessToken(cached);
           if (!cached || isGoogleTokenExpired()) {
@@ -595,6 +594,10 @@ export default function App() {
               .then((token) => { if (token) setAccessToken(token); })
               .catch(console.warn);
           }
+        }
+
+        if (isNewAccount) {
+          setTimeout(() => { void flushPendingTelegramAlerts(key).catch(console.warn); }, 0);
         }
 
         saveLastUserEmail(key);
@@ -605,37 +608,12 @@ export default function App() {
           awaitingRedirectSignIn = false;
         }
 
-        // Auto-connect THIS account's own sheet - never another account's.
-        // Only on a fresh sign-in: a routine token refresh must not re-pick
-        // the sheet or re-run the Drive discovery.
-        if (isNewAccount) {
-          const lastSheet = loadStoredSheetMeta(key);
-          if (lastSheet) {
-            setActiveSheet(lastSheet);
-            saveStoredSheetMeta(lastSheet, key);
-          } else {
-            // First sign-in for this account: look for a sheet in their Drive.
-            void (async () => {
-              const token = getCachedWorkspaceToken() || (await refreshGoogleTokenSilently(key, 'discover_sheet'));
-              if (!token) return;
-              const driveList = await listUserSpreadsheets(token);
-              if (!driveList || driveList.length === 0) return;
-              const match =
-                driveList.find((s) => /spenddesk|cash|wallet|money/i.test(s.name)) || driveList[0];
-              const sheetMeta: GoogleSheetMeta = {
-                id: match.id,
-                name: match.name,
-                url: match.webViewLink || `https://docs.google.com/spreadsheets/d/${match.id}/edit`,
-                lastSyncedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              };
-              setActiveSheet(sheetMeta);
-              saveStoredSheetMeta(sheetMeta, key);
-              saveKnownSpreadsheet(sheetMeta, key);
-            })().catch(console.warn);
-          }
-        }
+        // Reuse an explicit selection for this account. A first-time
+        // connection must choose its own spreadsheet before sync can run.
+        if (isNewAccount) setActiveSheet(loadStoredSheetMeta(key));
       },
       onSignedOut: (reason) => {
+        invalidateFamilySession(null);
         if (reason === 'boot') {
           // Return trip from Google: the session is still being exchanged, so
           // the boot snapshot legitimately has no session yet. The SIGNED_IN
@@ -677,7 +655,7 @@ export default function App() {
     });
 
     return unsubAuth;
-  }, []);
+  }, [invalidateFamilySession]);
 
   // Stale-version self-heal: GitHub Pages caches index.html for ~10 minutes,
   // so an old tab (or a phone's cached page) can keep running outdated code -
@@ -764,13 +742,9 @@ export default function App() {
 
       const providerToken = params.get('provider_token');
       const grantedScope = params.get('scope') || '';
-      if (providerToken) {
-        // Legacy return path (older Google redirect). The token is kept in
-        // memory only: it is not bound to an account yet, and a token without
-        // an owner is never cached (that is how a dead session used to look
-        // alive). The Supabase session hands over the real, account-bound
-        // token a moment later.
-        setAccessToken(providerToken);
+      if (providerToken && !isSecureGoogleSheetsEnabled()) {
+        // The hash provides a consent hint. Only the authenticated Supabase
+        // callback can put a Google access token in use.
         if (grantedScope && (!grantedScope.includes('spreadsheets') && !grantedScope.includes('drive'))) {
           showNotification('Notice: Please check "Select all" permissions to enable Google Sheets syncing.', 'info');
         }
@@ -785,11 +759,22 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!isSecureGoogleSheetsEnabled() || !user?.id) return;
+    let active = true;
+    void getSecureGoogleSheetsStatus().then((status) => {
+      if (active) setAccessToken(status.connected ? SECURE_GOOGLE_SHEETS_HANDLE : null);
+    }).catch(() => {
+      if (active) setAccessToken(null);
+    });
+    return () => { active = false; };
+  }, [user?.id]);
+
   // Google Session Persistence: keep a working Sheets/Drive token in hand.
   // The renewal ladder is server-side (zero Google UI); it only ever fails
   // when the account really has to re-consent.
   useEffect(() => {
-    if (!user?.email) return;
+    if (isSecureGoogleSheetsEnabled() || !user?.email) return;
     if (!accessToken || isGoogleTokenExpired()) {
       void refreshGoogleTokenSilently(user.email, 'token_persistence')
         .then((newToken) => {
@@ -805,14 +790,10 @@ export default function App() {
   // the background before it expires, so Sheets/Drive never hit an "expired"
   // state (until the user explicitly signs out).
   //
-  // Renewal runs entirely through the backend (`sheets-token` edge function,
-  // driven by the offline refresh token stored at sign-in) with ZERO Google UI
-  // - no popup, no redirect, no gesture needed. The old Google Identity
-  // Services path opened a real window on every renewal, so it was removed;
-  // the app now stays exactly as it is after any amount of idle time and
-  // nothing ever appears on screen.
+  // The legacy backend can renew existing Google grants without an OAuth
+  // redirect. Secure Sheets renews tokens entirely in the Edge proxy.
   useEffect(() => {
-    if (!user?.email) return;
+    if (isSecureGoogleSheetsEnabled() || !user?.email) return;
 
     const check = () => {
       if (!isGoogleTokenExpired()) return;
@@ -834,6 +815,153 @@ export default function App() {
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
   const currentUserEmail = user?.email || offlineWorkspaceEmail || null;
+
+  const rememberCloudBase = useCallback((email: string, workspace: CloudWorkspace | null) => {
+    confirmedCloudBase.current = { email, workspace };
+    localStorage.setItem('spendreserve_cloud_base:' + email, String(workspace?.updatedAt ?? 0));
+  }, []);
+
+  const persistOwnerWorkspace = useCallback(async (workspace: CloudWorkspace) => {
+    const email = currentUserEmail?.trim().toLowerCase();
+    const base = confirmedCloudBase.current;
+    if (!email || base?.email !== email || familyTarget.current) throw new CloudWorkspaceConflict();
+    const next = {
+      ...base.workspace, ...workspace, owner: email,
+      updatedAt: Math.max(workspace.updatedAt, (base.workspace?.updatedAt ?? 0) + 1),
+    };
+    const pending = JSON.stringify(loadPendingSync(email));
+    try {
+      await saveCloudWorkspace(next, base.workspace);
+      if (JSON.stringify(loadPendingSync(email)) === pending) clearPendingSync(email);
+      if (confirmedCloudBase.current === base) {
+        rememberCloudBase(email, next);
+        cloudVersionRef.current = next.updatedAt;
+      }
+    } catch (error) {
+      if (error instanceof CloudWorkspaceConflict) showNotification(error.message, 'error');
+      throw error;
+    }
+  }, [currentUserEmail, rememberCloudBase, showNotification]);
+
+  useEffect(() => {
+    if (!FAMILY_ACCESS_ENABLED || !user?.id) return;
+    const token = new URLSearchParams(window.location.search).get('family_invite');
+    if (!token || familyInviteHandledRef.current === token) return;
+    familyInviteHandledRef.current = token;
+    void acceptFamilyInvitation(token)
+      .then(() => {
+        showNotification('Family connection accepted. You can now view the shared account from Settings.', 'success');
+        try {
+          const clean = new URL(window.location.href);
+          clean.searchParams.delete('family_invite');
+          window.history.replaceState(null, '', clean.pathname + clean.search);
+        } catch {}
+      })
+      .catch((error) => showNotification(error instanceof Error ? error.message : 'Could not accept invitation.', 'error'));
+  }, [user?.id, showNotification]);
+
+
+
+  const restoreOwnWorkspaceAfterFamilyView = useCallback(() => {
+    const scope = currentUserEmail || 'guest';
+    familyTarget.current = null;
+    familyView.current++;
+    setIsTxModalOpen(false);
+    setDeleteCandidate(null);
+    setFamilyActiveOwnerId(null);
+    setFamilyPermissions(null);
+    setFamilyWorkspaceRevision(0);
+    setTransactions(sanitizeTransactions(loadStoredTransactions(scope)));
+    setLendItems(loadStoredLendItems(scope));
+    setCategories(loadStoredCategoryDefs(scope));
+    setBudgetConfig(loadStoredBudgetConfig(scope));
+    setUserProfile(loadStoredProfile(scope));
+    const refresh = loadStoredDailyRefresh(scope);
+    setDailyRefresh(refresh);
+    setCurrentDateStr((!refresh && loadStoredLockedDate(scope)) || getLocalDateString());
+    setActiveSheet(loadStoredSheetMeta(scope));
+    setAlertPhone(loadStoredAlertPhone(scope));
+    setTelegramAlertConfig(loadStoredTelegramAlertConfig(scope));
+    setCurrency(ownCurrencyBeforeFamily.current || confirmedCloudBase.current?.workspace?.currency || 'Rs');
+    ownCurrencyBeforeFamily.current = null;
+    showNotification('Returned to your account.', 'success');
+  }, [currentUserEmail, showNotification]);
+
+  const switchFamilyAccount = useCallback(async (ownerId: string) => {
+    const actor = familySessionActor.current;
+    if (!FAMILY_ACCESS_ENABLED || !ownerId || familySwitchLoading || !actor) return;
+    const view = familyView.current;
+    setFamilySwitchLoading(true);
+    try {
+      const projection = await fetchFamilyProjection(ownerId);
+      if (familySessionActor.current !== actor || familyView.current !== view) return;
+      if (projection.owner_id !== ownerId) throw new Error('The connected account did not match the request.');
+      const workspace = projection.workspace;
+      if (cloudSyncTimerRef.current) window.clearTimeout(cloudSyncTimerRef.current);
+      if (!familyTarget.current) ownCurrencyBeforeFamily.current = currency;
+      familyTarget.current = ownerId;
+      familyView.current++;
+      setIsTxModalOpen(false);
+      setDeleteCandidate(null);
+      setFamilyActiveOwnerId(ownerId);
+      setFamilyPermissions(projection.permissions || { read: true, create: false, edit: false, delete: false, manage_connections: false });
+      setFamilyWorkspaceRevision(Number(workspace.updatedAt || 0));
+      setTransactions(sanitizeTransactions((workspace.transactions || []) as Transaction[]));
+      setLendItems((workspace.lendItems || []) as LendItem[]);
+      setCategories((workspace.categories || []) as CategoryDef[]);
+      setBudgetConfig((workspace.budgetConfig || loadStoredBudgetConfig(currentUserEmail)) as BudgetConfig);
+      setCurrency(workspace.currency || 'Rs');
+      setUserProfile({
+        name: workspace.profile?.name || 'Connected account',
+        email: '',
+        avatar: null,
+      });
+      setActiveSheet(null);
+      setAlertPhone('');
+      setTelegramAlertConfig({ enabled: false, chatId: '' });
+      setActiveTab('dashboard');
+      showNotification('Connected account opened.', 'success');
+    } catch (error) {
+      if (familySessionActor.current !== actor || familyView.current !== view) return;
+      showNotification(error instanceof Error ? error.message : 'Could not open connected account.', 'error');
+    } finally {
+      if (familySessionActor.current === actor) setFamilySwitchLoading(false);
+    }
+  }, [currentUserEmail, currency, familySwitchLoading, showNotification]);
+
+  useEffect(() => {
+    if (!FAMILY_ACCESS_ENABLED || !familyActiveOwnerId) return;
+    let disposed = false;
+    const view = familyView.current;
+    const isActive = () => !disposed && familyView.current === view && familyTarget.current === familyActiveOwnerId;
+    const verify = async () => {
+      try {
+        const latest = await fetchFamilyProjection(familyActiveOwnerId);
+        if (isActive()) {
+          setFamilyPermissions(latest.permissions ?? null);
+        }
+      } catch (error) {
+        if (!isActive() || !(error instanceof FamilyAccessError) || ![401, 403].includes(error.status)) return;
+        restoreOwnWorkspaceAfterFamilyView();
+        showNotification(error instanceof Error ? 'Access to this account was revoked.' : 'Connected account is no longer available.', 'info');
+      }
+    };
+    void verify();
+    const timer = window.setInterval(() => void verify(), 5_000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [familyActiveOwnerId, restoreOwnWorkspaceAfterFamilyView, showNotification]);
+
+  const familyActor = useRef(user?.id);
+  useEffect(() => {
+    if (familyActor.current === user?.id) return;
+    familyActor.current = user?.id;
+    familyRetry.current = null;
+    if (familyTarget.current) restoreOwnWorkspaceAfterFamilyView();
+  }, [user?.id, restoreOwnWorkspaceAfterFamilyView]);
+
   const currentStorageScope = currentUserEmail || 'guest';
   const [loadedStorageScope, setLoadedStorageScope] = useState<string>('');
   const isPendingSignedOutReplay = Boolean(
@@ -843,6 +971,7 @@ export default function App() {
 
   // Automatic one-time cleanup on startup to remove any ghost/corrupt records from localStorage and Supabase
   useEffect(() => {
+    if (familyTarget.current) return;
     const rawStored = loadStoredTransactions(currentUserEmail);
     const sanitized = sanitizeTransactions(rawStored);
     if (sanitized.length !== rawStored.length) {
@@ -856,12 +985,12 @@ export default function App() {
       // guest key already, so signed-out behaviour is unchanged.
       saveStoredTransactions(sanitized, currentUserEmail);
       if (activeSheet?.id) {
-        saveSheetTransactions(activeSheet.id, sanitized);
+        saveSheetTransactions(activeSheet.id, sanitized, currentUserEmail);
       }
       if (user?.email) {
         const nextWs = buildCloudWorkspace(Date.now() + 20);
         nextWs.transactions = sanitized;
-        void saveCloudWorkspace(nextWs).catch(console.warn);
+        void persistOwnerWorkspace(nextWs).catch(console.warn);
       }
     }
   }, [currentUserEmail, activeSheet?.id, user?.email]);
@@ -872,18 +1001,10 @@ export default function App() {
       setIsOnline(true);
       // Auto-flush any queued offline Telegram alerts when connection
       // restores — silently: routine background sync is not an event.
-      void flushPendingTelegramAlerts().catch(console.warn);
+      void flushPendingTelegramAlerts(lastSignedInEmailRef.current).catch(console.warn);
 
-      // Automatically push pending offline updates to cloud workspace & connected Google Sheet
-      if (currentUserEmail) {
-        const local = getLatestWorkspace(Date.now());
-        void saveCloudWorkspace(local).then(() => {
-          clearPendingSync(currentUserEmail);
-          if (activeSheet && queueSheetPushRef.current) {
-            queueSheetPushRef.current();
-          }
-        }).catch(console.warn);
-      }
+      // The authenticated hydration effect checks the confirmed base before
+      // replaying the offline journal.
     };
 
     const handleOffline = () => {
@@ -897,7 +1018,7 @@ export default function App() {
 
     // Initial check on mount: if online, flush any pending alerts from prior offline sessions
     if (typeof navigator !== 'undefined' && navigator.onLine) {
-      void flushPendingTelegramAlerts().catch(console.warn);
+      void flushPendingTelegramAlerts(lastSignedInEmailRef.current).catch(console.warn);
     }
 
     return () => {
@@ -933,10 +1054,14 @@ export default function App() {
     setBudgetConfig(loadStoredBudgetConfig(scope));
     setCategories(loadStoredCategoryDefs(scope));
     setUserProfile(loadStoredProfile(scope));
+    const refresh = loadStoredDailyRefresh(scope);
+    setDailyRefresh(refresh);
+    setCurrentDateStr((!refresh && loadStoredLockedDate(scope)) || getLocalDateString());
     setLoadedStorageScope(scope);
   }, [currentUserEmail]);
 
   const handleUpdateProfile = (updated: Partial<UserProfile>) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     markSettingsDirty(currentUserEmail);
     const nextProfile = { ...userProfile, ...updated };
     setUserProfile(nextProfile);
@@ -963,21 +1088,21 @@ export default function App() {
 
   // Save transactions to user-scoped local storage whenever they change
   useEffect(() => {
-    if (loadedStorageScope !== currentStorageScope) return;
+    if (isFamilyReadOnly || loadedStorageScope !== currentStorageScope) return;
     saveStoredTransactions(transactions, currentUserEmail);
-  }, [transactions, currentUserEmail, currentStorageScope, loadedStorageScope]);
+  }, [transactions, currentUserEmail, currentStorageScope, loadedStorageScope, isFamilyReadOnly]);
 
   // Save lend items to user-scoped local storage
   useEffect(() => {
-    if (loadedStorageScope !== currentStorageScope) return;
+    if (isFamilyReadOnly || loadedStorageScope !== currentStorageScope) return;
     saveStoredLendItems(lendItems, currentUserEmail);
-  }, [lendItems, currentUserEmail, currentStorageScope, loadedStorageScope]);
+  }, [lendItems, currentUserEmail, currentStorageScope, loadedStorageScope, isFamilyReadOnly]);
 
   // Save active sheet meta to user-scoped local storage
   useEffect(() => {
-    if (loadedStorageScope !== currentStorageScope) return;
+    if (isFamilyReadOnly || loadedStorageScope !== currentStorageScope) return;
     saveStoredSheetMeta(activeSheet, currentUserEmail);
-  }, [activeSheet, currentUserEmail, currentStorageScope, loadedStorageScope]);
+  }, [activeSheet, currentUserEmail, currentStorageScope, loadedStorageScope, isFamilyReadOnly]);
 
   const lastSyncedHashRef = useRef<string>('');
 
@@ -989,6 +1114,7 @@ export default function App() {
 
   // Save budget configuration
   const handleUpdateBudgetConfig = (config: BudgetConfig) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     markSettingsDirty(currentUserEmail);
     setBudgetConfig(config);
     saveStoredBudgetConfig(config, currentUserEmail);
@@ -997,6 +1123,7 @@ export default function App() {
 
   // Update alert phone
   const handleUpdateAlertPhone = (phone: string) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     markSettingsDirty(currentUserEmail);
     setAlertPhone(phone);
     saveStoredAlertPhone(phone, currentUserEmail);
@@ -1004,6 +1131,7 @@ export default function App() {
   };
 
   const handleUpdateTelegramAlertConfig = (config: TelegramAlertConfig) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     markSettingsDirty(currentUserEmail);
     const nextConfig = { enabled: Boolean(config.enabled && config.chatId.trim()), chatId: config.chatId.trim() };
     setTelegramAlertConfig(nextConfig);
@@ -1068,11 +1196,12 @@ export default function App() {
   // workspace snapshot current after every transaction/settings change so a
   // later login restores the user's final local state before any remote pull.
   useEffect(() => {
-    if (!isSignedOutLocalMode || !offlineWorkspaceEmail) return;
+    if (!isSignedOutLocalMode || !offlineWorkspaceEmail || isFamilyReadOnly || familyTarget.current) return;
     saveSignedOutWorkspace(offlineWorkspaceEmail, getLatestWorkspace(Date.now()));
-  }, [isSignedOutLocalMode, offlineWorkspaceEmail, transactions, lendItems, budgetConfig, activeSheet, userProfile, currency, getLatestWorkspace]);
+  }, [isSignedOutLocalMode, offlineWorkspaceEmail, isFamilyReadOnly, transactions, lendItems, budgetConfig, activeSheet, userProfile, currency, getLatestWorkspace]);
 
   const applyCloudWorkspace = useCallback((workspace: CloudWorkspace) => {
+    if (familyTarget.current) return;
     if (!workspace || workspace.version !== 1 || !Number.isFinite(workspace.updatedAt)) return;
     // OWNERSHIP GUARD. Never apply another account's snapshot to this one.
     // The realtime/local broadcast channels are shared, so a push from account
@@ -1087,6 +1216,7 @@ export default function App() {
     }
     // CRITICAL: Reject any remote workspace that is older than or equal to our local version!
     if (workspace.updatedAt <= cloudVersionRef.current) return;
+    if (scopeNow) rememberCloudBase(scopeNow, workspace);
     suppressNextCloudSyncRef.current = true;
     cloudVersionRef.current = workspace.updatedAt;
     const scope = currentUserEmail;
@@ -1115,7 +1245,7 @@ export default function App() {
     const currentLocalTxs = loadStoredTransactions(scope);
     const localNonDeletedTxs = currentLocalTxs.filter((t) => !deletedIds.has(t.id));
     if (filteredRemoteTxs.length === 0 && localNonDeletedTxs.length > 0) {
-      void saveCloudWorkspace(getLatestWorkspace(Date.now() + 100)).catch(console.warn);
+      void persistOwnerWorkspace(getLatestWorkspace(Date.now() + 100)).catch(console.warn);
       return;
     }
 
@@ -1123,14 +1253,14 @@ export default function App() {
     latestStateRef.current.transactions = filteredRemoteTxs;
     saveStoredTransactions(filteredRemoteTxs, scope);
     if (workspace.activeSheet?.id) {
-      saveSheetTransactions(workspace.activeSheet.id, filteredRemoteTxs);
+      saveSheetTransactions(workspace.activeSheet.id, filteredRemoteTxs, scope);
     }
 
     setLendItems(filteredRemoteLends);
     latestStateRef.current.lendItems = filteredRemoteLends;
     saveStoredLendItems(filteredRemoteLends, scope);
     if (workspace.activeSheet?.id) {
-      saveSheetLendItems(workspace.activeSheet.id, filteredRemoteLends);
+      saveSheetLendItems(workspace.activeSheet.id, filteredRemoteLends, scope);
     }
 
     if (Array.isArray(workspace.categories) && workspace.categories.length > 0) {
@@ -1170,33 +1300,29 @@ export default function App() {
     if (typeof workspace.currency === 'string' && workspace.currency.trim()) setCurrency(workspace.currency);
     if (typeof workspace.dailyRefresh === 'boolean') {
       setDailyRefresh(workspace.dailyRefresh);
-      try { localStorage.setItem('spenddesk_daily_refresh', workspace.dailyRefresh ? 'on' : 'off'); } catch {}
+      saveStoredDailyRefresh(workspace.dailyRefresh, scope);
+      setCurrentDateStr((!workspace.dailyRefresh && loadStoredLockedDate(scope)) || getLocalDateString());
     }
     setCloudWorkspaceRevision((revision) => revision + 1);
-  }, [currentUserEmail]);
+  }, [currentUserEmail, rememberCloudBase, persistOwnerWorkspace]);
 
   const queueCloudSync = useCallback((customWorkspace?: CloudWorkspace) => {
-    if (!user?.email || !cloudSyncReady) return;
+    if (isFamilyReadOnly || !user?.email || !cloudSyncReady) return;
     if (cloudSyncTimerRef.current) window.clearTimeout(cloudSyncTimerRef.current);
     
-    // Bump version immediately to stamp freshness and reject any older remote incoming messages
+    // Give the candidate a newer revision. The confirmed version advances only after commit.
     const nextVersion = Math.max(Date.now(), cloudVersionRef.current + 1);
-    cloudVersionRef.current = nextVersion;
 
     cloudSyncTimerRef.current = window.setTimeout(() => {
       const ws = customWorkspace || getLatestWorkspace(nextVersion);
       ws.updatedAt = nextVersion;
-      void saveCloudWorkspace(ws)
-        .then(() => {
-          clearPendingSync(currentUserEmail);
-        })
-        .catch((error) => console.error('Cloud workspace sync failed:', error));
+      void persistOwnerWorkspace(ws).catch((error) => console.error('Cloud workspace sync failed:', error));
     }, 600);
-  }, [user?.email, cloudSyncReady, currentUserEmail, getLatestWorkspace]);
+  }, [user?.email, cloudSyncReady, currentUserEmail, getLatestWorkspace, isFamilyReadOnly, persistOwnerWorkspace]);
 
   // Cloud Workspace Subscription: runs strictly on user login or network status changes
   useEffect(() => {
-    if (!user?.email || !isOnline) {
+    if (!user?.email || !isOnline || isFamilyReadOnly) {
       setCloudSyncReady(false);
       return;
     }
@@ -1205,9 +1331,19 @@ export default function App() {
 
     void (async () => {
       try {
-        const remoteWorkspace = await fetchCloudWorkspace();
+        const remoteWorkspace = await fetchCloudWorkspace(user.id);
         if (!active) return;
+        const email = user.email.trim().toLowerCase();
         const hasPending = hasPendingSync(currentUserEmail);
+        if (remoteWorkspace?.owner && remoteWorkspace.owner.trim().toLowerCase() !== email) {
+          throw new Error('Cloud workspace owner does not match the signed-in account.');
+        }
+        const previousRevision = localStorage.getItem('spendreserve_cloud_base:' + email);
+        if (remoteWorkspace && hasPending && previousRevision !== String(remoteWorkspace.updatedAt)) {
+          showNotification('The cloud workspace changed while your local edits were pending. Cloud sync is paused for this account.', 'error');
+          return;
+        }
+        rememberCloudBase(email, remoteWorkspace);
 
         if (remoteWorkspace && hasPending) {
           // Reconnect path: merge pending local edits over remote
@@ -1217,9 +1353,9 @@ export default function App() {
             loadPendingSync(currentUserEmail),
             Math.max(Date.now(), remoteWorkspace.updatedAt + 1)
           );
-          applyCloudWorkspace(merged);
-          await saveCloudWorkspace(merged);
-          clearPendingSync(currentUserEmail);
+          await persistOwnerWorkspace(merged);
+          cloudVersionRef.current = remoteWorkspace.updatedAt;
+          if (active) applyCloudWorkspace(merged);
         } else if (remoteWorkspace) {
           if (remoteWorkspace.updatedAt > cloudVersionRef.current) {
             applyCloudWorkspace(remoteWorkspace);
@@ -1227,16 +1363,17 @@ export default function App() {
         } else {
           // New cloud workspace on Supabase: upload current local data
           const local = getLatestWorkspace(Date.now());
-          await saveCloudWorkspace(local);
-          clearPendingSync(currentUserEmail);
+          await persistOwnerWorkspace(local);
         }
 
+        if (!active) return;
         setCloudSyncReady(true);
         channel = await subscribeToCloudWorkspace((workspace) => {
-          if (workspace && workspace.updatedAt > cloudVersionRef.current) {
+          if (active && workspace && !hasPendingSync(currentUserEmail) && workspace.updatedAt > cloudVersionRef.current) {
             applyCloudWorkspace(workspace);
           }
         });
+        if (!active) unsubscribeFromCloudWorkspace(channel);
       } catch (error) {
         console.error('Cloud workspace initialization failed:', error);
       }
@@ -1245,8 +1382,8 @@ export default function App() {
     const handleVisibilityOrFocus = async () => {
       if (document.visibilityState === 'visible' && user?.email && isOnline) {
         try {
-          const remoteWorkspace = await fetchCloudWorkspace();
-          if (remoteWorkspace && remoteWorkspace.updatedAt > cloudVersionRef.current) {
+          const remoteWorkspace = await fetchCloudWorkspace(user.id);
+          if (active && remoteWorkspace && !hasPendingSync(currentUserEmail) && remoteWorkspace.updatedAt > cloudVersionRef.current) {
             applyCloudWorkspace(remoteWorkspace);
           }
         } catch (err) {
@@ -1263,7 +1400,7 @@ export default function App() {
       window.removeEventListener('focus', handleVisibilityOrFocus);
       unsubscribeFromCloudWorkspace(channel);
     };
-  }, [user?.email, isOnline, currentUserEmail, applyCloudWorkspace, getLatestWorkspace]);
+  }, [user?.id, user?.email, isOnline, currentUserEmail, applyCloudWorkspace, getLatestWorkspace, persistOwnerWorkspace, rememberCloudBase, showNotification, isFamilyReadOnly]);
 
   useEffect(() => {
     if (!user?.email || !cloudSyncReady) return;
@@ -1275,6 +1412,7 @@ export default function App() {
   }, [transactions, lendItems, categories, budgetConfig, alertPhone, telegramAlertConfig, activeSheet, userProfile, currency, user?.email, cloudSyncReady, queueCloudSync]);
 
   const handleSendTelegramTest = async (chatId: string) => {
+    if (familyTarget.current) throw new Error('Return to your own account to test Telegram.');
     if (!chatId.trim()) {
       throw new Error('Enter a Telegram chat ID first.');
     }
@@ -1295,17 +1433,19 @@ export default function App() {
     const res = await sendTelegramAlert({
       ...testPayload,
       chatId: chatId.trim(),
-    });
+    }, user?.email);
     if (res.queued) {
       showNotification('Offline: Test alert queued and will send when online.', 'info');
-    } else {
+    } else if (res.delivered) {
       showNotification('Telegram test alert delivered successfully!', 'success');
+    } else {
+      showNotification('Telegram test alert was not delivered.', 'info');
     }
   };
 
   // Save active sheet metadata
   const handleSetActiveSheet = (meta: GoogleSheetMeta | null) => {
-    const isNewSheet = Boolean(meta?.id && meta.id !== activeSheet?.id);
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     markSettingsDirty(currentUserEmail);
     setActiveSheet(meta);
     saveStoredSheetMeta(meta, currentUserEmail);
@@ -1316,13 +1456,12 @@ export default function App() {
     if (user?.email) {
       const nextWs = buildCloudWorkspace(Date.now());
       nextWs.activeSheet = meta;
-      void saveCloudWorkspace(nextWs).catch((err) => {
+      void persistOwnerWorkspace(nextWs).catch((err) => {
         console.warn('Cloud sync of activeSheet note:', err);
       });
     }
-    // When a sheet is connected, sync immediately (imports any existing rows and pushes full records)
     if (meta?.id) {
-      void handlePushToSheet({ silent: false, interactive: false }).catch(console.warn);
+      return handlePushToSheet({ silent: false, interactive: false, targetSheet: meta });
     }
   };
 
@@ -1390,7 +1529,7 @@ export default function App() {
         created = await createMoneyTrackerSpreadsheet(token, title);
       } catch (err) {
         const raw = String((err as { message?: string })?.message || err);
-        if (!/401|403|UNAUTHENTICATED|PERMISSION_DENIED|INSUFFICIENT|invalid_client/.test(raw)) throw err;
+        if (isSecureGoogleSheetsEnabled() || !/401|403|UNAUTHENTICATED|PERMISSION_DENIED|INSUFFICIENT|invalid_client/.test(raw)) throw err;
         try { localStorage.removeItem('money_tracker_access_token'); } catch {}
         token = await requestGoogleAccessToken(true, 'sheet_setup_create_retry');
         created = await createMoneyTrackerSpreadsheet(token, title);
@@ -1481,17 +1620,17 @@ export default function App() {
       latestStateRef.current.transactions = sortedTxs;
       setTransactions(sortedTxs);
       saveStoredTransactions(sortedTxs, currentUserEmail);
-      saveSheetTransactions(sId, sortedTxs);
+      saveSheetTransactions(sId, sortedTxs, currentUserEmail);
 
       setLendItems(effectiveLends);
       saveStoredLendItems(effectiveLends, currentUserEmail);
-      saveSheetLendItems(sId, effectiveLends);
+      saveSheetLendItems(sId, effectiveLends, currentUserEmail);
 
       if (user?.email) {
         const nextWs = buildCloudWorkspace(Date.now());
         nextWs.transactions = sortedTxs;
         nextWs.lendItems = effectiveLends;
-        void saveCloudWorkspace(nextWs).catch(console.warn);
+        void persistOwnerWorkspace(nextWs).catch(console.warn);
       }
 
       const updatedMeta: GoogleSheetMeta = {
@@ -1515,7 +1654,7 @@ export default function App() {
                     raw.includes('INSUFFICIENT') ||
                     raw.includes('OAuth 2 access token');
 
-      if (is401) {
+      if (is401 && !isSecureGoogleSheetsEnabled()) {
         if (options.interactive) {
           try {
             const fresh = await requestGoogleAccessToken(true, 'sheet_pull_401_retry');
@@ -1553,35 +1692,15 @@ export default function App() {
 
   const handleManualPullFromSheet = useCallback(
     async (sheetId?: string, token?: string) => {
+      if (familyTarget.current) return;
       let sId = sheetId || activeSheet?.id;
-      let tok = token || accessToken;
+      const tok = token || accessToken;
 
-      // If activeSheet is not yet bound in state, auto-connect from storage or Google Drive
       if (!sId) {
-        // THIS account's sheet only (or the signed-out sheet when nobody is
-        // signed in) - never the device-wide pointer.
         const stored = loadStoredSheetMeta(currentUserEmail);
         if (stored?.id) {
           sId = stored.id;
           setActiveSheet(stored);
-        } else if (tok && tok !== 'local_token' && !tok.startsWith('eyJ')) {
-          try {
-            const driveSheets = await listUserSpreadsheets(tok);
-            if (driveSheets.length > 0) {
-              const best = driveSheets.find((s) => /spenddesk|cash|wallet|money/i.test(s.name)) || driveSheets[0];
-              const meta: GoogleSheetMeta = {
-                id: best.id,
-                name: best.name,
-                url: best.webViewLink || `https://docs.google.com/spreadsheets/d/${best.id}/edit`,
-                lastSyncedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              };
-              saveStoredSheetMeta(meta, currentUserEmail);
-              setActiveSheet(meta);
-              sId = meta.id;
-            }
-          } catch (e) {
-            console.warn('Auto-discovery on manual pull note:', e);
-          }
         }
       }
 
@@ -1608,7 +1727,7 @@ export default function App() {
       deletedTxs.length === 1
         ? generateDeletedTransactionTelegramAlert(deletedTxs[0], currency, afterDelete.currentCashBalance)
         : generateBulkDeletedTransactionsTelegramAlert(deletedTxs, currency, afterDelete.currentCashBalance);
-    void sendTelegramAlert({ ...payload, chatId: telegramAlertConfig.chatId })
+    void sendTelegramAlert({ ...payload, chatId: telegramAlertConfig.chatId }, currentUserEmail)
       .then((res) => {
         if (res.queued) {
           showNotification('Offline: Telegram delete alert queued, will send when online.', 'info');
@@ -1637,14 +1756,13 @@ export default function App() {
     setTransactions(updated);
     saveStoredTransactions(updated, currentUserEmail);
     if (activeSheet?.id) {
-      saveSheetTransactions(activeSheet.id, updated);
+      saveSheetTransactions(activeSheet.id, updated, currentUserEmail);
     }
     setSelectedTransactionIds([]);
     if (user?.email) {
       const nextWs = buildCloudWorkspace(Date.now() + 50);
       nextWs.transactions = updated;
-      cloudVersionRef.current = nextWs.updatedAt;
-      void saveCloudWorkspace(nextWs).catch(console.warn);
+      void persistOwnerWorkspace(nextWs).catch(console.warn);
     }
     if (activeSheet) {
       void handlePushToSheet({ silent: true }, { transactions: updated, lendItems });
@@ -1763,7 +1881,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     const signedOutScope = user?.email ? user.email.trim().toLowerCase() : (offlineWorkspaceEmail || null);
-    if (signedOutScope && signedOutScope !== 'guest') {
+    if (signedOutScope && signedOutScope !== 'guest' && !familyTarget.current) {
       saveStoredTransactions(transactions, signedOutScope);
       saveStoredLendItems(lendItems, signedOutScope);
       if (activeSheet) {
@@ -1793,6 +1911,8 @@ export default function App() {
     // token, the cached access token and the in-memory copies. The account's
     // own data stays on this device (local mode) and comes back on the next
     // sign-in.
+    invalidateFamilySession(null);
+    if (familyTarget.current) restoreOwnWorkspaceAfterFamilyView();
     await resetSignIn();
     lastSignedInEmailRef.current = null;
     cloudVersionRef.current = 0;
@@ -1812,9 +1932,11 @@ export default function App() {
     // Keep whatever is on screen alive across the wipe: stage it so the next
     // sign-in replays it over the remote copy (same guarantee as sign-out).
     const scope = user?.email ? user.email.trim().toLowerCase() : (offlineWorkspaceEmail || null);
-    if (scope && scope !== 'guest') {
+    if (scope && scope !== 'guest' && !familyTarget.current) {
       stageWorkspaceForReplay(transactions, lendItems, scope);
     }
+    invalidateFamilySession(null);
+    if (familyTarget.current) restoreOwnWorkspaceAfterFamilyView();
     await resetSignIn();
     lastSignedInEmailRef.current = null;
     cloudVersionRef.current = 0;
@@ -1831,13 +1953,32 @@ export default function App() {
   // state of this device without touching the account's data. It EXTENDS the
   // diagnostics object that authPhase.ts installs - the phase/trace helpers
   // must keep working.
+  const restoreWorkspaceBackup = (content: string, scope: string) => {
+    if (familyTarget.current || familySessionActor.current !== (user?.id ?? null) ||
+        scope !== currentStorageScope || loadedStorageScope !== currentStorageScope) {
+      return { success: false as const, message: 'Return to your own account before restoring a backup.' };
+    }
+    const result = importFullBackupJson(content, scope);
+    if (!result.success) return result;
+
+    const restored = result.backup;
+    setTransactions(restored.transactions);
+    setLendItems(restored.lendItems);
+    setCategories(restored.categories);
+    setBudgetConfig(restored.budgetConfig);
+    setAlertPhone(restored.alertPhone);
+    return result;
+  };
+
   const signedInEmailRef = useRef<string | null>(null);
   signedInEmailRef.current = user?.email || null;
+  const resetSignInRef = useRef(handleResetSignIn);
+  resetSignInRef.current = handleResetSignIn;
   useEffect(() => {
     const w = window as any;
     w.__spenddeskAuth = {
       ...(w.__spenddeskAuth || {}),
-      reset: () => { void handleResetSignIn(); },
+      reset: () => { void resetSignInRef.current(); },
       status: () => ({ authStatus: readAuthStatus(), user: signedInEmailRef.current }),
     };
   }, []);
@@ -1846,10 +1987,11 @@ export default function App() {
 
   // Push & Two-Way Sync Data with Connected Google Sheet (Transactions, Lend/Borrow, and Dashboard KPIs)
   const handlePushToSheet = useCallback(async (
-    options: { silent?: boolean; interactive?: boolean } = { silent: true },
+    options: { silent?: boolean; interactive?: boolean; targetSheet?: GoogleSheetMeta } = { silent: true },
     snapshot?: { transactions: Transaction[]; lendItems: LendItem[] }
   ): Promise<boolean> => {
-    let sheetToSync = activeSheet;
+    if (isFamilyReadOnly) { if (!options.silent) showNotification('Connected account is read-only.', 'info'); return false; }
+    let sheetToSync = options.targetSheet || activeSheet;
     if (!sheetToSync) {
       // Only THIS account's sheet - or, when nobody is signed in, the sheet
       // that was connected while signed out. The device-wide "last sheet"
@@ -1883,7 +2025,7 @@ export default function App() {
 
     let sheetToken = accessToken;
     let hasGoogleSheetsToken = Boolean(sheetToken && sheetToken !== 'local_token' && !sheetToken.startsWith('eyJ') && sheetToken.length > 20);
-    if (!hasGoogleSheetsToken) {
+    if (!hasGoogleSheetsToken && !isSecureGoogleSheetsEnabled()) {
       const cached = getCachedWorkspaceToken();
       if (cached && !cached.startsWith('eyJ') && cached !== 'local_token' && cached.length > 20) {
         sheetToken = cached;
@@ -1893,7 +2035,7 @@ export default function App() {
     }
 
     if (!hasGoogleSheetsToken) {
-      if (!options.interactive) {
+      if (!options.interactive && !isSecureGoogleSheetsEnabled()) {
         // No token in hand yet (usually right after boot). Run the silent
         // ladder FIRST - cache -> provider token -> server mint - so reopening
         // the app self-heals with no popup and no redirect, the same way a
@@ -1945,6 +2087,14 @@ export default function App() {
       return false;
     }
     
+    const sheetScopeStillCurrent = () =>
+      (!user?.email || lastSignedInEmailRef.current === user.email) &&
+      loadStoredSheetMeta(currentUserEmail)?.id === sheetToSync.id;
+    if (!sheetScopeStillCurrent()) {
+      isPushingToSheetRef.current = false;
+      return false;
+    }
+
     // Always trigger visual sync indicator on header icon
     noteSheetSyncAttempt(currentUserEmail);
     setIsSyncing(true);
@@ -1978,6 +2128,7 @@ export default function App() {
         return false;
       }
 
+      if (!sheetScopeStillCurrent()) return false;
       const updatedMeta: GoogleSheetMeta = {
         ...sheetToSync,
         lastSyncedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -2025,7 +2176,7 @@ export default function App() {
       isPushingToSheetRef.current = false;
       setIsSyncing(false);
     }
-  }, [activeSheet, accessToken, currentUserEmail, user?.email, buildCloudWorkspace]);
+  }, [activeSheet, accessToken, currentUserEmail, user?.email, buildCloudWorkspace, isFamilyReadOnly]);
 
   const sheetPushTimerRef = useRef<number | null>(null);
   const queueSheetPush = useCallback((snapshot?: { transactions: Transaction[]; lendItems: LendItem[] }) => {
@@ -2158,8 +2309,64 @@ export default function App() {
     });
   }, [isPendingSignedOutReplay, user?.email, accessToken, activeSheet, isOnline, handlePushToSheet]);
 
-  // Add / Edit Transaction Handler with SMS Notification
-  const handleSaveTransaction = (data: Omit<Transaction, 'id' | 'createdAt'> & { id?: string; sendSmsTo?: string }): boolean => {
+  const saveDelegatedChange = async (
+    operation: DelegatedTransactionOperation, transaction?: Record<string, unknown>, id?: string,
+  ): Promise<boolean> => {
+    const target = familyTarget.current;
+    const view = familyView.current;
+    if (!target || familyPermissions?.[operation] !== true || familyActionRunning.current) return false;
+    const { time: _generatedTime, ...draft } = transaction || {};
+    const fingerprint = JSON.stringify([target, operation, id, draft]);
+    const pending = familyRetry.current;
+    if (pending && pending.fingerprint !== fingerprint) {
+      showNotification('Retry the previous transaction before making a different change.', 'error');
+      return false;
+    }
+    const request = pending || {
+      target, operation, revision: familyWorkspaceRevision, request: crypto.randomUUID(), transaction, id, fingerprint,
+    };
+    familyRetry.current = request;
+    familyActionRunning.current = true;
+    try {
+      const result = await performDelegatedTransaction(
+        request.target, request.operation, request.revision, request.request, request.transaction, request.id,
+      );
+      familyRetry.current = null;
+      if (familyView.current !== view || familyTarget.current !== target) return false;
+      setFamilyWorkspaceRevision(Number(result.workspace.updatedAt || 0));
+      setTransactions(sanitizeTransactions(result.workspace.transactions as Transaction[]));
+      setLendItems(result.workspace.lendItems as LendItem[]);
+      showNotification(operation === 'delete' ? 'Transaction deleted.' : 'Transaction saved.', 'success');
+      return true;
+    } catch (error) {
+      if (error instanceof FamilyAccessError && error.status < 500) {
+        familyRetry.current = null;
+        if (familyView.current !== view) return false;
+        if ([401, 403].includes(error.status) && familyTarget.current === target) {
+          restoreOwnWorkspaceAfterFamilyView();
+        } else if (error.status === 409) {
+          // Reopen the authorized ledger and require an explicit new edit after a conflict.
+          await switchFamilyAccount(target);
+        }
+      }
+      showNotification(error instanceof Error ? error.message : 'Could not confirm the transaction.', 'error');
+      return false;
+    } finally {
+      familyActionRunning.current = false;
+    }
+  };
+
+  // Own transactions retain the existing local-first workflow.
+  const handleSaveTransaction = (data: Omit<Transaction, 'id' | 'createdAt'> & { id?: string; sendSmsTo?: string }): boolean | Promise<boolean> => {
+    if (isFamilyReadOnly) {
+      const operation = data.id ? 'edit' : 'create';
+      if (familyPermissions?.[operation] !== true) {
+        showNotification('This connected account is read-only for this action.', 'info');
+        return false;
+      }
+      const { sendSmsTo, ...transaction } = data;
+      return saveDelegatedChange(operation, transaction, data.id);
+    }
     // MANDATORY GOOGLE SHEET SETUP — enforced inside the save logic itself,
     // not just in the UI. A signed-in account with no valid connected sheet
     // cannot add, edit or save anything: the setup onboarding opens instead
@@ -2199,7 +2406,7 @@ export default function App() {
       latestStateRef.current.transactions = updatedTxs;
       saveStoredTransactions(updatedTxs, currentUserEmail);
       if (activeSheet?.id) {
-        saveSheetTransactions(activeSheet.id, updatedTxs);
+        saveSheetTransactions(activeSheet.id, updatedTxs, currentUserEmail);
       }
       setTransactions(updatedTxs);
       showNotification('Transaction updated.', 'success');
@@ -2215,7 +2422,7 @@ export default function App() {
       latestStateRef.current.transactions = updatedTxs;
       saveStoredTransactions(updatedTxs, currentUserEmail);
       if (activeSheet?.id) {
-        saveSheetTransactions(activeSheet.id, updatedTxs);
+        saveSheetTransactions(activeSheet.id, updatedTxs, currentUserEmail);
       }
       setTransactions(updatedTxs);
       showNotification(
@@ -2241,7 +2448,7 @@ export default function App() {
       const todayTxs = updatedTxs.filter((t) => t && t.date === todayStr);
       const todaySum = calculateSummary(updatedTxs, todayTxs);
       const telegramAlert = generateTransactionTelegramAlert(recordedTx, currency, todaySum.currentCashBalance);
-      void sendTelegramAlert({ ...telegramAlert, chatId: telegramAlertConfig.chatId, txId: recordedTx.id })
+      void sendTelegramAlert({ ...telegramAlert, chatId: telegramAlertConfig.chatId, txId: recordedTx.id }, currentUserEmail)
         .then((res) => {
           // Only a delayed delivery is worth interrupting for — a delivered
           // alert is normal background sync and gets no toast.
@@ -2265,7 +2472,7 @@ export default function App() {
           budgetConfig.lowCashThreshold,
           currency
         );
-        void sendTelegramAlert({ ...lowBalAlert, chatId: telegramAlertConfig.chatId }).catch(console.warn);
+        void sendTelegramAlert({ ...lowBalAlert, chatId: telegramAlertConfig.chatId }, currentUserEmail).catch(console.warn);
       }
     }
 
@@ -2278,7 +2485,7 @@ export default function App() {
         triggerDeviceSms(sendSmsTo, smsBody);
       }
 
-      const webhookUrl = loadStoredWebhookUrl();
+      const webhookUrl = loadStoredWebhookUrl(currentUserEmail);
       if (webhookUrl) {
         const sum = calculateSummary(updatedTxs, updatedTxs);
         syncViaWebhook(webhookUrl, updatedTxs as any, sum, lendItems).catch(console.warn);
@@ -2320,7 +2527,7 @@ export default function App() {
     const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
     const dateStr = now.toISOString().split('T')[0];
 
-    handleSaveTransaction({
+    const adjustment = handleSaveTransaction({
       date: dateStr,
       time: timeStr,
       type: difference > 0 ? 'cash_added' : 'cash_expense',
@@ -2329,15 +2536,33 @@ export default function App() {
       paymentMethod: 'Cash',
       notes: 'Cash Balance Adjustment',
     });
-    showNotification(`Cash in hand adjusted to ${formatCurrency(actualCashAmount, currency)}`, 'success');
+    void Promise.resolve(adjustment).then(saved => {
+      if (saved) showNotification(`Cash in hand adjusted to ${formatCurrency(actualCashAmount, currency)}`, 'success');
+    });
   };
 
   // Safe Deletion Handler
   const handleDeleteTransaction = (tx: Transaction) => {
+    if (isFamilyReadOnly) {
+      if (!familyActiveOwnerId || familyPermissions?.delete !== true || !familyWorkspaceRevision) {
+        showNotification('This connected account is read-only for deletion.', 'info');
+        return;
+      }
+      setDeleteCandidate(tx);
+      return;
+    }
     setDeleteCandidate(tx);
   };
 
   const confirmDelete = () => {
+    if (isFamilyReadOnly) {
+      if (deleteCandidate) {
+        void saveDelegatedChange('delete', undefined, deleteCandidate.id).then(saved => {
+          if (saved) setDeleteCandidate(null);
+        });
+      }
+      return;
+    }
     if (!deleteCandidate) return;
     // Setup-first, same as saving: the confirmation stays on screen behind
     // the onboarding, so the intent and the row both survive the detour.
@@ -2353,7 +2578,7 @@ export default function App() {
     setTransactions(remaining);
     saveStoredTransactions(remaining, currentUserEmail);
     if (activeSheet?.id) {
-      saveSheetTransactions(activeSheet.id, remaining);
+      saveSheetTransactions(activeSheet.id, remaining, currentUserEmail);
     }
     const deletedTx = deleteCandidate;
     setDeleteCandidate(null);
@@ -2363,15 +2588,14 @@ export default function App() {
     if (user?.email) {
       const nextWs = buildCloudWorkspace(Date.now() + 50);
       nextWs.transactions = remaining;
-      cloudVersionRef.current = nextWs.updatedAt;
-      void saveCloudWorkspace(nextWs).catch(console.warn);
+      void persistOwnerWorkspace(nextWs).catch(console.warn);
     }
 
     if (activeSheet) {
       void handlePushToSheet({ silent: true }, { transactions: remaining, lendItems });
     }
 
-    const webhookUrl = loadStoredWebhookUrl();
+    const webhookUrl = loadStoredWebhookUrl(currentUserEmail);
     if (webhookUrl) {
       const sum = calculateSummary(remaining, remaining);
       syncViaWebhook(webhookUrl, remaining, sum, lendItems).catch(console.warn);
@@ -2380,6 +2604,7 @@ export default function App() {
 
   // Lend & Borrow Handlers
   const handleAddLendItem = (data: Omit<LendItem, 'id' | 'createdAt'>) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     const newItem: LendItem = {
       ...data,
       id: 'lend-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7),
@@ -2389,7 +2614,7 @@ export default function App() {
     markLendUpsert(newItem, currentUserEmail);
     saveStoredLendItems(updated, currentUserEmail);
     if (activeSheet?.id) {
-      saveSheetLendItems(activeSheet.id, updated);
+      saveSheetLendItems(activeSheet.id, updated, currentUserEmail);
     }
     setLendItems(updated);
     showNotification(`${data.type === 'lent' ? 'Money Lent' : 'Money Borrowed'} saved.`, 'success');
@@ -2403,7 +2628,7 @@ export default function App() {
       const todayStr = getLocalDateString();
       const todaySum = calculateSummary(transactions, transactions.filter((t) => t && t.date === todayStr));
       const lendAlert = generateLendTelegramAlert(newItem, currency, todaySum.currentCashBalance);
-      void sendTelegramAlert({ ...lendAlert, chatId: telegramAlertConfig.chatId })
+      void sendTelegramAlert({ ...lendAlert, chatId: telegramAlertConfig.chatId }, currentUserEmail)
         .then((res) => {
           if (res.queued) {
             showNotification('Offline: Telegram alert queued, will send when online.', 'info');
@@ -2412,7 +2637,7 @@ export default function App() {
         .catch(console.warn);
     }
 
-    const webhookUrl = loadStoredWebhookUrl();
+    const webhookUrl = loadStoredWebhookUrl(currentUserEmail);
     if (webhookUrl) {
       const sum = calculateSummary(transactions, transactions);
       syncViaWebhook(webhookUrl, transactions, sum, updated).catch(console.warn);
@@ -2420,6 +2645,7 @@ export default function App() {
   };
 
   const handleEditLendItem = (id: string, data: Omit<LendItem, 'id' | 'createdAt'>) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     const current = lendItems.find(item => item.id === id);
     if (!current) return;
     const updated = lendItems.map(item => item.id === id ? { ...item, ...data, id: item.id, createdAt: item.createdAt } : item);
@@ -2427,19 +2653,19 @@ export default function App() {
     if (!changed) return;
     markLendUpsert(changed, currentUserEmail);
     saveStoredLendItems(updated, currentUserEmail);
-    if (activeSheet?.id) saveSheetLendItems(activeSheet.id, updated);
+    if (activeSheet?.id) saveSheetLendItems(activeSheet.id, updated, currentUserEmail);
     setLendItems(updated);
     showNotification('Lending record updated.', 'success');
     if (activeSheet) queueSheetPush({ transactions, lendItems: updated });
     if (user?.email) {
       const nextWs = buildCloudWorkspace(Date.now() + 50);
       nextWs.lendItems = updated;
-      cloudVersionRef.current = nextWs.updatedAt;
-      void saveCloudWorkspace(nextWs).catch(console.warn);
+      void persistOwnerWorkspace(nextWs).catch(console.warn);
     }
   };
 
   const handleToggleLendStatus = (id: string) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     const item = lendItems.find((i) => i.id === id);
     if (!item) return;
     const nextStatus: 'pending' | 'settled' = item.status === 'pending' ? 'settled' : 'pending';
@@ -2478,7 +2704,7 @@ export default function App() {
         latestStateRef.current.transactions = updatedTxs;
         saveStoredTransactions(updatedTxs, currentUserEmail);
         if (activeSheet?.id) {
-          saveSheetTransactions(activeSheet.id, updatedTxs);
+          saveSheetTransactions(activeSheet.id, updatedTxs, currentUserEmail);
         }
         setTransactions(updatedTxs);
       }
@@ -2492,7 +2718,7 @@ export default function App() {
         latestStateRef.current.transactions = updatedTxs;
         saveStoredTransactions(updatedTxs, currentUserEmail);
         if (activeSheet?.id) {
-          saveSheetTransactions(activeSheet.id, updatedTxs);
+          saveSheetTransactions(activeSheet.id, updatedTxs, currentUserEmail);
         }
         setTransactions(updatedTxs);
       }
@@ -2511,7 +2737,7 @@ export default function App() {
     latestStateRef.current.lendItems = updated;
     saveStoredLendItems(updated, currentUserEmail);
     if (activeSheet?.id) {
-      saveSheetLendItems(activeSheet.id, updated);
+      saveSheetLendItems(activeSheet.id, updated, currentUserEmail);
     }
     setLendItems(updated);
 
@@ -2521,8 +2747,7 @@ export default function App() {
       const nextWs = buildCloudWorkspace(Date.now() + 50);
       nextWs.transactions = updatedTxs;
       nextWs.lendItems = updated;
-      cloudVersionRef.current = nextWs.updatedAt;
-      void saveCloudWorkspace(nextWs).catch(console.warn);
+      void persistOwnerWorkspace(nextWs).catch(console.warn);
     }
 
     const changedItem = updated.find((i) => i.id === id);
@@ -2533,7 +2758,7 @@ export default function App() {
         const todayStr = getLocalDateString();
         const todaySum = calculateSummary(updatedTxs, updatedTxs.filter((t) => t && t.date === todayStr));
         const lendAlert = generateLendTelegramAlert(changedItem, currency, todaySum.currentCashBalance);
-        void sendTelegramAlert({ ...lendAlert, chatId: telegramAlertConfig.chatId })
+        void sendTelegramAlert({ ...lendAlert, chatId: telegramAlertConfig.chatId }, currentUserEmail)
           .then((res) => {
             if (!res.queued) {
               showNotification(
@@ -2560,7 +2785,7 @@ export default function App() {
     if (activeSheet) {
       queueSheetPush({ transactions: updatedTxs, lendItems: updated });
     }
-    const webhookUrl = loadStoredWebhookUrl();
+    const webhookUrl = loadStoredWebhookUrl(currentUserEmail);
     if (webhookUrl) {
       const sum = calculateSummary(updatedTxs, updatedTxs);
       syncViaWebhook(webhookUrl, updatedTxs, sum, updated).catch(console.warn);
@@ -2568,12 +2793,13 @@ export default function App() {
   };
 
   const handleDeleteLendItem = (id: string) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     const updated = lendItems.filter((i) => i.id !== id);
     markLendIdsDeleted([id], currentUserEmail);
     markLendDelete(id, currentUserEmail);
     saveStoredLendItems(updated, currentUserEmail);
     if (activeSheet?.id) {
-      saveSheetLendItems(activeSheet.id, updated);
+      saveSheetLendItems(activeSheet.id, updated, currentUserEmail);
     }
     setLendItems(updated);
     showNotification('Record deleted.', 'info');
@@ -2581,7 +2807,7 @@ export default function App() {
     if (activeSheet) {
       queueSheetPush({ transactions, lendItems: updated });
     }
-    const webhookUrl = loadStoredWebhookUrl();
+    const webhookUrl = loadStoredWebhookUrl(currentUserEmail);
     if (webhookUrl) {
       const sum = calculateSummary(transactions, transactions);
       syncViaWebhook(webhookUrl, transactions, sum, updated).catch(console.warn);
@@ -2984,7 +3210,6 @@ export default function App() {
           onSave={handleSetNewPassword}
         />
         {/* The splash is the first paint of every load, gate or not. */}
-        {splashVisible && <SplashScreen />}
       </div>
     );
   }
@@ -3020,6 +3245,9 @@ export default function App() {
           setActiveTab('settings');
         }}
         onOpenAuthHelp={() => setIsAuthHelpOpen(true)}
+        familyActiveOwnerId={familyActiveOwnerId}
+        onSwitchFamilyAccount={switchFamilyAccount}
+        onExitFamilyAccount={restoreOwnWorkspaceAfterFamilyView}
       />
       {/* App Header - Hidden when on Settings page or Google Sheets manager page */}
       {activeTab !== 'settings' && activeTab !== 'sheets' && (
@@ -3074,6 +3302,9 @@ export default function App() {
             setSettingsSection('profile');
             setActiveTab('settings');
           }}
+          familyActiveOwnerId={familyActiveOwnerId}
+          onSwitchFamilyAccount={switchFamilyAccount}
+          onExitFamilyAccount={restoreOwnWorkspaceAfterFamilyView}
           selectionCount={selectedTransactionIds.length}
           onCancelSelection={() => setSelectedTransactionIds([])}
           onEditSelection={handleEditSelectedTransaction}
@@ -3226,6 +3457,7 @@ export default function App() {
         >
           {activeTab === 'sheets' && (
             <SheetManagerView
+              key={currentStorageScope}
               onBack={() => setActiveTab(sheetsSourceTab || 'settings')}
               totalCashBalance={summary.currentCashBalance}
               currency={currency}
@@ -3235,6 +3467,7 @@ export default function App() {
               onPushToSheet={() => handlePushToSheet({ silent: false, interactive: true })}
               onPullFromSheet={handleManualPullFromSheet}
               onSignInDirect={handleSignIn}
+              onSecureConnectionChanged={(connected) => setAccessToken(connected ? SECURE_GOOGLE_SHEETS_HANDLE : null)}
               onExportCSV={handleExportCSV}
               isSyncing={isSyncing}
               totalTransactionsCount={transactions.length}
@@ -3254,17 +3487,19 @@ export default function App() {
               onBack={() => setActiveTab('dashboard')}
               currency={currency}
               onUpdateCurrency={(c) => {
+                if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
                 markSettingsDirty(currentUserEmail);
                 setCurrency(c);
                 if (user?.email) {
                   const nextWs = buildCloudWorkspace(Date.now());
                   nextWs.currency = c;
-                  void saveCloudWorkspace(nextWs).catch(console.warn);
+                  void persistOwnerWorkspace(nextWs).catch(console.warn);
                 }
                 showNotification(`Currency updated to ${c}`, 'success');
               }}
               dailyRefresh={dailyRefresh}
               onUpdateDailyRefresh={(enabled) => {
+                if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
                 markSettingsDirty(currentUserEmail);
                 handleUpdateDailyRefresh(enabled);
                 queueCloudSync();
@@ -3294,9 +3529,13 @@ export default function App() {
               transactions={transactions}
               lendItems={lendItems}
               userProfile={userProfile}
+              familyActiveOwnerId={familyActiveOwnerId}
+              onSwitchFamilyAccount={switchFamilyAccount}
+              onExitFamilyAccount={restoreOwnWorkspaceAfterFamilyView}
               onUpdateProfile={handleUpdateProfile}
-              onUpdateCategories={(newCats) => setCategories(newCats)}
+              onUpdateCategories={(newCats) => { if (!isFamilyReadOnly) setCategories(newCats); else showNotification('Connected account is read-only.', 'info'); }}
               onResetAllData={() => {
+                if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
                 // 1. BACKUP FIRST - download a full JSON restore point before
                 // anything is destroyed, per the safety requirement.
                 try {
@@ -3338,9 +3577,9 @@ export default function App() {
                 clearPendingSync('guest');
                 if (activeSheet?.id) {
                   const sheetId = activeSheet.id;
-                  clearSheetCache(sheetId);
-                  saveSheetTransactions(sheetId, []);
-                  saveSheetLendItems(sheetId, []);
+                  clearSheetCache(sheetId, currentUserEmail);
+                  saveSheetTransactions(sheetId, [], currentUserEmail);
+                  saveSheetLendItems(sheetId, [], currentUserEmail);
                   void (async () => {
                     try {
                       let token = accessToken;
@@ -3356,7 +3595,6 @@ export default function App() {
                 }
                 if (user?.email) {
                   const wipeTimestamp = Math.max(Date.now(), cloudVersionRef.current + 5000);
-                  cloudVersionRef.current = wipeTimestamp;
                   const wipeWs = buildCloudWorkspace(wipeTimestamp);
                   wipeWs.transactions = [];
                   wipeWs.lendItems = [];
@@ -3364,15 +3602,11 @@ export default function App() {
                   // the wipe too instead of pushing its old records back.
                   wipeWs.deletedTxIds = Array.from(new Set([...(wipeWs.deletedTxIds || []), ...existingIds]));
                   wipeWs.deletedLendIds = Array.from(new Set([...(wipeWs.deletedLendIds || []), ...existingLendIds]));
-                  void saveCloudWorkspace(wipeWs).catch(console.warn);
+                  void persistOwnerWorkspace(wipeWs).catch(console.warn);
                 }
                 showNotification('Backup downloaded. All records reset! Storage and Google Sheet refreshed.', 'info');
               }}
-              onRestoreTransactions={() => {
-                setTransactions(loadStoredTransactions(currentUserEmail));
-                setLendItems(loadStoredLendItems(currentUserEmail));
-                showNotification('Data restored successfully.', 'success');
-              }}
+              onRestoreBackup={restoreWorkspaceBackup}
               initialSection={settingsSection}
               onNotification={showNotification}
               onResetSignIn={handleResetSignIn}
@@ -3381,7 +3615,15 @@ export default function App() {
 
           {activeTab === 'dashboard' && (
             <main id="main-content" role="main" tabIndex={-1} className="w-full">
-              <ApprovedDashboardV5 summary={summary} transactions={filteredTransactions} budget={budgetConfig} currency={currency} onTab={setActiveTab} onAdd={(type) => { setEditingTransaction(null); setModalDefaultType(type); setIsTxModalOpen(true); }} onCalendar={() => showNotification('Use the header calendar to select a date.', 'info')} onSync={() => showNotification('Use the header sync control to sync this local workspace.', 'info')} />
+              <ApprovedDashboardV5
+                summary={summary}
+                transactions={filteredTransactions}
+                currency={currency}
+                onTab={setActiveTab}
+                onAdd={(type) => { setEditingTransaction(null); setModalDefaultType(type); setIsTxModalOpen(true); }}
+                canAdd={!isFamilyReadOnly || familyPermissions?.create === true}
+                showTelegramAlert={!isFamilyReadOnly && telegramAlertConfig.enabled}
+              />
             </main>
           )}
 
@@ -3569,7 +3811,6 @@ export default function App() {
       <AuthProgressOverlay onRetry={() => { void handleSignIn('Sign-in button'); }} />
 
       {/* Branded splash — first paint of the session, above everything else */}
-      {splashVisible && <SplashScreen />}
     </div>
   );
 }

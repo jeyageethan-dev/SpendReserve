@@ -30,6 +30,9 @@ interface SidebarProps {
   onSignOut: () => void;
   onOpenProfile: () => void;
   onOpenAuthHelp: () => void;
+  familyActiveOwnerId?: string | null;
+  onSwitchFamilyAccount?: (ownerId: string) => void;
+  onExitFamilyAccount?: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -53,6 +56,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSignOut,
   onOpenProfile,
   onOpenAuthHelp,
+  familyActiveOwnerId = null,
+  onSwitchFamilyAccount,
+  onExitFamilyAccount,
   collapsed,
   onToggleCollapse,
 }) => {
@@ -108,7 +114,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <SpendDeskLogo variant="icon" size="md" className="shrink-0" />
           {!collapsed && (
             <div className="leading-tight min-w-0">
-              <span className="block text-[15px] font-black text-slate-900 tracking-tight">SpendDesk</span>
+              <span className="block text-[15px] font-black text-slate-900 tracking-tight">SpendReserve</span>
               <span className="block text-[9px] font-black uppercase tracking-[0.14em] text-emerald-600">
                 Cash &amp; Card
               </span>
@@ -217,6 +223,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onSignOut={onSignOut}
         onOpenProfile={onOpenProfile}
         onOpenAuthHelp={onOpenAuthHelp}
+        familyActiveOwnerId={familyActiveOwnerId}
+        onSwitchFamilyAccount={onSwitchFamilyAccount}
+        onExitFamilyAccount={onExitFamilyAccount}
       />
     </aside>
   );

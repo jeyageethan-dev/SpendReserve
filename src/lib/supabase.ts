@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { GOOGLE_GESTURE_BLOCKED_MESSAGE, hasFreshUserGesture } from './userGesture';
 import { beginGoogleRedirect, failAuthPhase, isAuthPhaseInFlight, pushAuthTrace } from './authPhase';
+import { isFc12StagingLocation, readFc12StagingConfig } from '../html-runtime/fc12-staging';
 import { productionSupabaseKey, productionSupabaseUrl } from '../html-runtime/production-workspace';
 
 const SUPABASE_URL_KEY = 'spenddesk_supabase_url';
@@ -31,6 +32,22 @@ export const getStoredSupabaseConfig = () => {
   if (productionWorkspaceBuild) {
     return { url: productionSupabaseUrl, anonKey: productionSupabaseKey };
   }
+  if (runtimeEnv.MODE === 'fc12-staging') {
+    const config = readFc12StagingConfig(runtimeEnv);
+    if (!isFc12StagingLocation(new URL(location.href), config.origin)) {
+      throw new Error('Invalid hosted FC12 staging origin.');
+    }
+    return { url: config.url, anonKey: config.anonKey };
+  }
+  if (runtimeEnv.MODE === 'fc12-isolated') {
+    const url = runtimeEnv.VITE_SUPABASE_URL;
+    const anonKey = runtimeEnv.VITE_SUPABASE_ANON_KEY;
+    if (location.origin !== 'http://127.0.0.1:55130' ||
+        url !== 'http://127.0.0.1:55120' || !anonKey) {
+      throw new Error('Invalid isolated FC12 backend configuration.');
+    }
+    return { url, anonKey };
+  }
   if (isLocalIsolation()) {
     return {
       url: import.meta.env.VITE_SUPABASE_URL || LOCAL_ISOLATION_URL,
@@ -47,14 +64,46 @@ export const saveSupabaseConfig = (url: string, anonKey: string) => {
   if (anonKey) localStorage.setItem(SUPABASE_ANON_KEY, anonKey.trim());
 };
 
+// Keep the Supabase session across reloads without persisting OAuth provider credentials.
+const sessionStorageAdapter = (sessionKey: string) => {
+  const sanitize = (key: string, value: string): string => {
+    if (key !== sessionKey) return value;
+    try {
+      const { access_token, refresh_token, token_type, expires_at, expires_in, user } = JSON.parse(value);
+      return JSON.stringify({ access_token, refresh_token, token_type, expires_at, expires_in, user });
+    } catch {
+      return value;
+    }
+  };
+
+  return {
+    getItem(key: string) {
+      const value = localStorage.getItem(key);
+      if (value === null) return null;
+      const sanitized = sanitize(key, value);
+      if (sanitized !== value) localStorage.setItem(key, sanitized);
+      return sanitized;
+    },
+    setItem(key: string, value: string) {
+      localStorage.setItem(key, sanitize(key, value));
+    },
+    removeItem(key: string) {
+      localStorage.removeItem(key);
+    },
+  };
+};
+
 let supabaseInstance: SupabaseClient | null = null;
 
 export const getSupabase = (): SupabaseClient => {
   const { url, anonKey } = getStoredSupabaseConfig();
   if (!supabaseInstance) {
+    const storageKey = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`;
     supabaseInstance = createClient(url, anonKey, {
       auth: {
         persistSession: true,
+        storageKey,
+        storage: sessionStorageAdapter(storageKey),
         autoRefreshToken: true,
         detectSessionInUrl: true,
       },
@@ -337,64 +386,10 @@ export const setNewPasswordSupabase = async (password: string): Promise<Password
   }
 };
 
-/**
- * Store Google's offline refresh token server-side (RLS-scoped, one row per
- * user) so the `sheets-token` edge function can mint fresh Sheets/Drive access
- * tokens with ZERO Google UI - no popup, no redirect, ever. This is what makes
- * "sign in once, stay signed in for months" possible: the browser never needs
- * to talk to Google again after the initial consent.
- */
-export const persistProviderRefreshToken = (userId: string, refreshToken?: string | null): void => {
-  if (!userId || !refreshToken || refreshToken.length < 10) return;
-  try {
-    const supabase = getSupabase();
-    void supabase
-      .from('google_refresh_tokens')
-      .upsert(
-        { user_id: userId, refresh_token: refreshToken, updated_at: new Date().toISOString() },
-        { onConflict: 'user_id' }
-      )
-      .then(
-        ({ error }) => {
-          if (error) {
-            // Table not migrated yet (or offline) - the token mint simply
-            // falls back to the interactive path.
-            pushAuthTrace('google_refresh_token_store_failed', { reason: error.message });
-          } else {
-            pushAuthTrace('google_refresh_token_stored', {});
-          }
-        },
-        () => {}
-      );
-  } catch {}
-};
-
-/**
- * Sign out user - COMPLETE sign-out.
- *
- * Drops every credential this device holds for the account:
- *   1. the Google offline refresh token row (server side, RLS-scoped),
- *   2. the Supabase session (this device only),
- *   3. the cached Google access token + the legacy token/profile keys.
- *
- * The account's own DATA (transactions, settings, sheet link) is NOT touched:
- * it stays under the account-scoped localStorage keys and becomes the
- * baseline for the next sign-in.
- */
 export const signOutSupabase = async (): Promise<void> => {
   markExplicitSignOut();
   try {
     const supabase = getSupabase();
-    // Drop the stored Google refresh token FIRST (while our session JWT is
-    // still valid, so RLS lets us delete our own row): signing out must fully
-    // disconnect Google, not leave a live credential behind on the server.
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user?.id) {
-        await supabase.from('google_refresh_tokens').delete().eq('user_id', session.user.id);
-        pushAuthTrace('google_refresh_token_deleted', {});
-      }
-    } catch {}
     // Default Supabase sign-out revokes every session for this account. SpendDesk
     // deliberately signs out this browser/device only; other signed-in devices
     // keep their own active session and continue receiving realtime updates.
@@ -505,15 +500,6 @@ export const initAuthListener = (handlers: AuthListenerHandlers): (() => void) =
           'Google User',
         picture: user.user_metadata?.avatar_url || user.user_metadata?.picture || undefined,
       };
-
-      // Hand Google's offline refresh token to our backend once, so all future
-      // token needs are answered server-side with no Google UI. Deferred by a
-      // tick: this runs inside the auth callback and must not touch the client
-      // synchronously.
-      if (session?.provider_refresh_token) {
-        const refreshToken = session.provider_refresh_token;
-        setTimeout(() => persistProviderRefreshToken(user.id, refreshToken), 0);
-      }
 
       writeAuthStatus('signed_in');
       pushAuthTrace('auth_signed_in', { account: account.email, event });

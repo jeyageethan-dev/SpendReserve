@@ -11,7 +11,10 @@ const callbackEvent = (stage: 'state_unavailable' | 'cancelled' | 'state_decrypt
 const nativeReturnPath = '/SpendReserve/app/';
 const returnToApp = (appOrigin: string, stored: unknown, status: string) => {
   const isNative = stored === appOrigin + nativeReturnPath || stored === appOrigin + '/SpendReserve/app/';
-  const target = new URL(isNative ? nativeReturnPath : '/SpendReserve/', appOrigin + '/');
+  const configuredApp = new URL(appOrigin + '/');
+  const defaultPath = configuredApp.origin === 'https://jeyageethan-dev.github.io'
+    && configuredApp.pathname === '/' ? '/SpendReserve/' : configuredApp.pathname;
+  const target = new URL(isNative ? nativeReturnPath : defaultPath, configuredApp);
   if (isNative) {
     target.searchParams.set('stage', 'auth');
     target.searchParams.set('draft', '1');
@@ -67,12 +70,20 @@ Deno.serve(async (request) => {
     try {
       const encrypted = await encryptSecret(tokenSet.refresh_token, config.tokenKey);
       const grantedScopes = typeof tokenSet.scope === 'string' ? tokenSet.scope.split(' ').filter(Boolean) : scopes;
-      await withSecureDatabase(config, async (database) => {
-        await database.queryObject`
+      const saved = await withSecureDatabase(config, async (database) => {
+        const result = await database.queryObject`
+          with active_state as (
+            select user_id from private.google_sheets_oauth_states
+            where state_hash = ${await sha256(state)} and used_at is not null and expires_at > now()
+            for update
+          )
           insert into private.google_sheets_connections (user_id, refresh_token_ciphertext, refresh_token_iv, encryption_key_version, granted_scopes, status, connected_at, updated_at, revoked_at)
-          values (${row.user_id}, ${encrypted.ciphertext}, ${encrypted.iv}, 1, ${grantedScopes}, 'connected', now(), now(), null)
-          on conflict (user_id) do update set refresh_token_ciphertext = excluded.refresh_token_ciphertext, refresh_token_iv = excluded.refresh_token_iv, encryption_key_version = excluded.encryption_key_version, granted_scopes = excluded.granted_scopes, status = 'connected', connected_at = now(), updated_at = now(), revoked_at = null`;
+          select user_id, ${encrypted.ciphertext}, ${encrypted.iv}, 1, ${grantedScopes}, 'connected', now(), now(), null from active_state
+          on conflict (user_id) do update set refresh_token_ciphertext = excluded.refresh_token_ciphertext, refresh_token_iv = excluded.refresh_token_iv, encryption_key_version = excluded.encryption_key_version, granted_scopes = excluded.granted_scopes, status = 'connected', connected_at = now(), updated_at = now(), revoked_at = null
+          returning user_id`;
+        return result.rows.length === 1;
       });
+      if (!saved) return returnToApp(config.appOrigin, row.redirect_origin, 'cancelled');
       return returnToApp(config.appOrigin, row.redirect_origin, 'connected');
     } catch {
       callbackEvent('token_persist_failed');
@@ -85,11 +96,14 @@ Deno.serve(async (request) => {
   if (!user) return json({ error: 'unauthorized' }, 401);
   const payload = await request.json().catch(() => ({}));
   if (payload.action === 'status') {
-    const data = await withSecureDatabase(config, async (database) => {
+    const readStatus = () => withSecureDatabase(config, async (database) => {
       const result = await database.queryObject<{ status: string; connected_at: string; updated_at: string; granted_scopes: string[] }>
         `select status, connected_at, updated_at, granted_scopes from private.google_sheets_connections where user_id = ${user.id} limit 1`;
       return result.rows[0];
-    }).catch(() => undefined);
+    });
+    let data;
+    try { data = await readStatus(); }
+    catch { return json({ error: 'connection_status_unavailable' }, 503); }
     // Google sign-in requests the Sheets and Drive scopes up front. If the
     // authenticated user already has that offline token, materialize the
     // secure Sheets connection without forcing a second OAuth chooser.
@@ -102,18 +116,29 @@ Deno.serve(async (request) => {
             await database.queryObject`
               insert into private.google_sheets_connections (user_id, refresh_token_ciphertext, refresh_token_iv, encryption_key_version, granted_scopes, status, connected_at, updated_at, revoked_at)
               values (${user.id}, ${encrypted.ciphertext}, ${encrypted.iv}, 1, ${scopes}, 'connected', now(), now(), null)
-              on conflict (user_id) do update set refresh_token_ciphertext = excluded.refresh_token_ciphertext, refresh_token_iv = excluded.refresh_token_iv, encryption_key_version = 1, granted_scopes = excluded.granted_scopes, status = 'connected', updated_at = now(), revoked_at = null`;
+              on conflict (user_id) do nothing`;
           });
-          return json({ connected: true, status: 'connected', connectedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), grantedScopes: scopes, reusedGoogleLogin: true });
+          data = await readStatus();
         } catch { /* fall through to disconnected status */ }
       }
     }
     return json({ connected: data?.status === 'connected', status: data?.status || 'disconnected', connectedAt: data?.connected_at || null, updatedAt: data?.updated_at || null, grantedScopes: data?.granted_scopes || [] });
   }
   if (payload.action === 'disconnect') {
-    await withSecureDatabase(config, async (database) => {
-      await database.queryObject`delete from private.google_sheets_connections where user_id = ${user.id}`;
-    }).catch(() => undefined);
+    try {
+      await withSecureDatabase(config, async (database) => {
+        await database.queryObject`
+          with cancelled as (
+            delete from private.google_sheets_oauth_states where user_id = ${user.id}
+          )
+          insert into private.google_sheets_connections (user_id, refresh_token_ciphertext, refresh_token_iv, status, revoked_at)
+          values (${user.id}, '', '', 'disconnected', now())
+          on conflict (user_id) do update
+          set status = 'disconnected', refresh_token_ciphertext = '', refresh_token_iv = '',
+              updated_at = now(), revoked_at = now(), granted_scopes = '{}'::text[],
+              google_subject_fingerprint = null`;
+      });
+    } catch { return json({ error: 'disconnect_unavailable' }, 503); }
     return json({ disconnected: true });
   }
   if (payload.action !== 'start') return json({ error: 'invalid_action' }, 400);

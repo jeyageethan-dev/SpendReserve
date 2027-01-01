@@ -1,8 +1,8 @@
 // Local deterministic harness: no Supabase calls or credentials beyond public client setup.
-const fs=require('node:fs'),assert=require('node:assert/strict'),ts=require('typescript'),Module=require('node:module');
-require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
+const assert=require('node:assert/strict'),Module=require('node:module');
+require('./verifier-loader.cjs');
 const storage=new Map();global.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
-global.location={href:'https://example.com/spend-desk/authentication.html?stage=auth',search:'?stage=auth',replace:url=>{global.location.href=url;}};
+global.location={origin:'https://example.com',href:'https://example.com/spend-desk/authentication.html?stage=auth',search:'?stage=auth',replace:url=>{global.location.href=url;}};
 const user={id:'user-a',email:'a@example.test',user_metadata:{full_name:'Test A'}};
 const other={id:'user-b',email:'b@example.test',user_metadata:{}};
 const tx={id:'tx-1',amount:1000,date:'2026-12-01',time:'12:00',type:'cash_added',paymentMethod:'Cash',category:'Salary',notes:'Salary',createdAt:1,salarySource:'Salary',salaryCashAmount:0};
@@ -27,7 +27,25 @@ let passed=0;async function test(name,fn){await fn();console.log('PASS',name);pa
  await test('verified account query and separate PKCE session',async()=>{reset();const result=await loadStageWorkspace(()=>{});assert.equal(result.user.id,user.id);assert.deepEqual(queries,[{table:'user_workspaces',cols:'workspace',col:'user_id',id:user.id}]);assert.equal(clientOpts.auth.storageKey,'spenddesk_v202_stage_auth');assert.equal(clientOpts.auth.flowType,'pkce');result.dispose();});
  await test('account switch during query discards snapshot',async()=>{reset({switchDuringRead:true});let invalid=0;assert.equal(await loadStageWorkspace(()=>invalid++),null);assert.equal(invalid,1);});
  await test('session loss after read invalidates mounted stage',async()=>{reset();let invalid=0;const result=await loadStageWorkspace(()=>invalid++);callback('SIGNED_OUT',null);assert.equal(invalid,1);result.dispose();});
- await test('read errors do not fall back to guest',async()=>{reset({readError:new Error('read failed')});await assert.rejects(loadStageWorkspace(()=>{}));});
+ await test('read errors retain only the verified owner in a read-only empty shell', async () => {
+   reset({ readError: new Error('read failed') });
+   const fallback = await loadStageWorkspace(() => {});
+   assert.equal(fallback.user.id, user.id);
+   assert.equal(fallback.workspaceUnavailable, true);
+   assert.equal(fallback.remote, null);
+   assert.deepEqual(fallback.workspace.transactions, []);
+   const store = new HtmlRuntimeStore(createInitialHtmlRuntimeState('dashboard'));
+   const workspace = new WorkspaceController(store);
+   workspace.initializeReadOnly(fallback.user, fallback.workspace, fallback.remote);
+   assert.throws(() => workspace.persistTransactions([tx]));
+   fallback.dispose();
+ });
+ await test('a failed workspace read cannot revive an invalidated session', async () => {
+   reset({ readError: new Error('read failed'), switchDuringRead: true });
+   let invalidated = 0;
+   await assert.rejects(loadStageWorkspace(() => invalidated++), /read failed/);
+   assert.equal(invalidated, 1);
+ });
  await test('read-only workspace prevents local writes, clears and settings changes',async()=>{storage.clear();const store=new HtmlRuntimeStore(createInitialHtmlRuntimeState('dashboard'));const w=new WorkspaceController(store);w.initializeReadOnly(user,projectStageWorkspace(user,remote),remote);assert.equal(w.getScope(),'stage:'+user.id);assert.equal(store.getState().identity.authStatus,'signed_in');assert.throws(()=>w.persistTransactions([]));assert.throws(()=>w.persistLendItems([]));assert.throws(()=>w.applyCloudWorkspace(remote));await assert.rejects(w.clearLocalData());await assert.rejects(w.initialize());await assert.rejects(w.hydrateCloudWorkspace());const s=new SettingsController(store,w);assert.throws(()=>s.updateProfile({name:'unsafe'}));assert.throws(()=>s.setCurrency('USD'));assert.equal(storage.size,0);});
  await test('sign out only this staged session',async()=>{await stageSignOut();assert.deepEqual(signouts,[{scope:'local'}]);assert.match(location.href,/authentication\.html\?stage=auth$/);});
  console.log(`${passed} auth staging checks passed`);

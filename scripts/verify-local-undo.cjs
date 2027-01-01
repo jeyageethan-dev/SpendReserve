@@ -1,6 +1,6 @@
 // Run: node scripts/verify-local-undo.cjs (requires project's TypeScript dev dependency).
-const assert=require('node:assert/strict'), fs=require('node:fs'), ts=require('typescript');
-require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
+const assert=require('node:assert/strict'),  ts=require('typescript');
+require('./verifier-loader.cjs');
 const store=new Map();global.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
 const {TransactionController}=require('../src/html-runtime/transaction-controller.ts');
 const {LendingController}=require('../src/html-runtime/lending-controller.ts');

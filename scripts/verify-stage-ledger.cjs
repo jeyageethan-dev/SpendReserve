@@ -1,5 +1,5 @@
-const fs=require('node:fs'),assert=require('node:assert/strict'),ts=require('typescript'),Module=require('node:module');
-require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
+const assert=require('node:assert/strict'),Module=require('node:module');
+require('./verifier-loader.cjs');
 const orig=Module._load;Module._load=function(name,parent,main){if(name==='@supabase/supabase-js')return{createClient:()=>{throw Error('No network in ledger tests')}};return orig.call(this,name,parent,main);};
 const {validateStageLedger}=require('../src/html-runtime/stage-ledger-validation.ts');const {buildStageCandidate}=require('../src/html-runtime/stage-persistence.ts');const {projectStageWorkspace}=require('../src/html-runtime/auth-stage.ts');const {StageOfflineJournal,snapshotHash}=require('../src/html-runtime/stage-offline.ts');const {salaryLedger}=require('../src/lib/salaryLedger.ts');const {calculateSummary}=require('../src/lib/calculations.ts');
 const user={id:'a',email:'a@example.test'},clone=v=>JSON.parse(JSON.stringify(v)),tx=(id,amount,type='cash_added',extra={})=>({id,amount,type,category:'Other',notes:'',paymentMethod:type==='card_expense'?'Card':'Cash',date:'2026-12-01',createdAt:1,...extra});

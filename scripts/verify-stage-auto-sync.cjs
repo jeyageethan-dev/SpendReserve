@@ -1,7 +1,7 @@
-const fs=require('node:fs'),assert=require('node:assert/strict'),ts=require('typescript'),Module=require('node:module');
-require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
+const assert=require('node:assert/strict'),Module=require('node:module');
+require('./verifier-loader.cjs');
 const orig=Module._load;Module._load=function(name,parent,main){if(name==='@supabase/supabase-js')return{createClient:()=>({})};if(name==='../lib/supabase')return{isLocalIsolation:()=>false};if(name==='../lib/cloudWorkspace')return{};return orig.call(this,name,parent,main);};
-const mem=new Map(),storage={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)};global.localStorage=storage;global.location={href:'http://localhost:3000/authentication.html?stage=auth&draft=1',search:'?stage=auth&draft=1'};
+const mem=new Map(),storage={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)};global.localStorage=storage;global.location={origin:'http://localhost:3000',href:'http://localhost:3000/authentication.html?stage=auth&draft=1',search:'?stage=auth&draft=1'};
 const {StageAutoSync}=require('../src/html-runtime/stage-auto-sync.ts');const {StageOfflineJournal,snapshotHash}=require('../src/html-runtime/stage-offline.ts');const {StagePersistence,sameSnapshot}=require('../src/html-runtime/stage-persistence.ts');const {projectStageWorkspace}=require('../src/html-runtime/auth-stage.ts');
 const user={id:'qa',email:'spenddesk.qa@example.com'},tx=(id,amount,type='cash_added')=>({id,amount,type,category:'Other',notes:'',paymentMethod:'Cash',date:'2026-12-01',createdAt:1});
 const clone=v=>JSON.parse(JSON.stringify(v));const initial={version:1,owner:user.email,updatedAt:1,transactions:[tx('a',1000)],lendItems:[],categories:[],budgetConfig:{monthlyBudget:0},alertPhone:'',telegramAlertConfig:{enabled:false,chatId:''},activeSheet:null,profile:{name:'QA',email:user.email},currency:'LKR'};

@@ -1,8 +1,8 @@
 // Deterministic mock transport tests: no network, live credentials, or database writes.
-const fs=require('node:fs'),assert=require('node:assert/strict'),ts=require('typescript'),Module=require('node:module');
-require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
+const assert=require('node:assert/strict'),Module=require('node:module');
+require('./verifier-loader.cjs');
 const memory=new Map();global.localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,String(v)),removeItem:k=>memory.delete(k)};
-global.location={href:'http://localhost:3000/authentication.html?stage=auth&draft=1',search:'?stage=auth&draft=1'};
+global.location={origin:'http://localhost:3000',href:'http://localhost:3000/authentication.html?stage=auth&draft=1',search:'?stage=auth&draft=1'};
 const orig=Module._load;let rpcCall;Module._load=function(name,parent,main){if(name==='@supabase/supabase-js')return{createClient:()=>({auth:{getUser:async()=>({data:{user:{id:'a'}},error:null})},rpc:async(n,a)=>{rpcCall={n,a};return {data:'saved',error:null};}})};if(name==='../lib/supabase')return{isLocalIsolation:()=>false};if(name==='../lib/cloudWorkspace')return{fetchCloudWorkspace:()=>{throw Error('legacy read');},saveCloudWorkspace:()=>{throw Error('legacy write');},subscribeToCloudWorkspace:()=>{throw Error('legacy subscription');},unsubscribeFromCloudWorkspace:()=>{}};return orig.call(this,name,parent,main);};
 const {projectStageWorkspace,stageUrl}=require('../src/html-runtime/auth-stage.ts');const {StagePersistence,buildStageCandidate,sameSnapshot,supabaseStageTransport}=require('../src/html-runtime/stage-persistence.ts');const {WorkspaceController}=require('../src/html-runtime/workspace-controller.ts');const {HtmlRuntimeStore}=require('../src/html-runtime/store.ts');const {createInitialHtmlRuntimeState}=require('../src/html-runtime/contracts.ts');const {TransactionController}=require('../src/html-runtime/transaction-controller.ts');const {LendingController}=require('../src/html-runtime/lending-controller.ts');const {SynchronizationController}=require('../src/html-runtime/synchronization-controller.ts');
 const user={id:'a',email:'a@example.test'},clone=v=>JSON.parse(JSON.stringify(v));

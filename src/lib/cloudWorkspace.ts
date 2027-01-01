@@ -22,20 +22,14 @@ export interface CloudWorkspace {
   deletedTxIds?: string[];
   deletedLendIds?: string[];
   /**
-   * The account scope this snapshot was built from. The local BroadcastChannel
-   * and the realtime channel are shared with whatever is signed in RIGHT NOW,
-   * so a save from account A that lands after account B took over would
-   * otherwise overwrite B's ledger and B's profile with A's - the exact
-   * "previous Gmail's cash / name" leak. Receivers ignore any workspace whose
-   * owner is not their own scope. Workspaces written by older builds have no
-   * owner and are accepted unchanged (the Supabase row itself is already
-   * per-user, so only broadcasts ever carried foreign data).
+   * The account email for the snapshot. Older workspaces may omit it.
+   * Workspace data always comes from an authenticated, owner-filtered read.
    */
   owner?: string;
 }
 
 let activeWorkspaceChannel: RealtimeChannel | null = null;
-let postgresChannel: RealtimeChannel | null = null;
+const workspaceSubscriptions = new Map<RealtimeChannel, () => void>();
 let localBroadcast: BroadcastChannel | null | undefined;
 
 // One shared BroadcastChannel for the whole app. Creating a fresh channel per
@@ -61,50 +55,51 @@ const getCurrentUserId = async (): Promise<string | null> => {
   return user?.id || null;
 };
 
-export const fetchCloudWorkspace = async (): Promise<CloudWorkspace | null> => {
+export const fetchCloudWorkspace = async (expectedUserId?: string): Promise<CloudWorkspace | null> => {
   const userId = await getCurrentUserId();
-  if (!userId) return null;
+  if (!userId || (expectedUserId && expectedUserId !== userId)) return null;
   const { data, error } = await getSupabase()
     .from('user_workspaces')
     .select('workspace')
     .eq('user_id', userId)
     .maybeSingle();
   if (error) throw error;
-  return data?.workspace as CloudWorkspace | null;
+  if (await getCurrentUserId() !== userId) throw new Error('The signed-in account changed during the workspace read.');
+  return (data?.workspace ?? null) as CloudWorkspace | null;
 };
 
-export const saveCloudWorkspace = async (workspace: CloudWorkspace): Promise<void> => {
-  const userId = await getCurrentUserId();
-  if (!userId) throw new Error('Sign in is required for cloud sync.');
+export class CloudWorkspaceConflict extends Error {
+  constructor() {
+    super('This workspace changed on another device. Your local edits are still pending.');
+  }
+}
 
-  // 1. Broadcast locally across tabs in the same browser immediately (0ms)
-  const localBc = getLocalBroadcast();
-  if (localBc) {
-    try {
-      localBc.postMessage({ workspace });
-    } catch (e) {
-      console.warn('Local broadcast error:', e);
-    }
+export const saveCloudWorkspace = async (workspace: CloudWorkspace, expected: CloudWorkspace | null): Promise<void> => {
+  const { data: { session } } = await getSupabase().auth.getSession();
+  const email = session?.user.email?.trim().toLowerCase();
+  if (!session || !email || workspace.owner?.trim().toLowerCase() !== email) {
+    throw new Error('Sign in to the workspace owner account to save.');
   }
 
-  // 2. Broadcast to other connected devices via Supabase Realtime WebSocket immediately (<50ms)
-  if (activeWorkspaceChannel) {
-    try {
-      void activeWorkspaceChannel.send({
-        type: 'broadcast',
-        event: 'workspace_update',
-        payload: { workspace },
-      });
-    } catch (e) {
-      console.warn('Realtime channel broadcast error:', e);
-    }
-  }
-
-  // 3. Persist to PostgreSQL database for offline & durable storage
-  const { error } = await getSupabase()
-    .from('user_workspaces')
-    .upsert({ user_id: userId, workspace }, { onConflict: 'user_id' });
+  const { data, error } = await getSupabase().rpc('spenddesk_compare_save_v203', {
+    p_user_id: session.user.id,
+    p_expected: expected,
+    p_next: { ...workspace, owner: email },
+  });
   if (error) throw error;
+  if (data === 'conflict') throw new CloudWorkspaceConflict();
+  if (data !== 'saved' && data !== 'already_saved') throw new Error('Cloud save was not confirmed.');
+
+  try {
+    getLocalBroadcast()?.postMessage({ userId: session.user.id });
+    // This channel is an invalidation signal. The financial snapshot is read
+    // through the authenticated owner policy on the receiving device.
+    void activeWorkspaceChannel?.send({
+      type: 'broadcast', event: 'workspace_update', payload: { updatedAt: workspace.updatedAt },
+    });
+  } catch (error) {
+    console.warn('Could not announce the saved workspace:', error);
+  }
 };
 
 export const subscribeToCloudWorkspace = async (
@@ -113,68 +108,53 @@ export const subscribeToCloudWorkspace = async (
   const userId = await getCurrentUserId();
   if (!userId) return null;
 
-  const handleWorkspace = (ws: CloudWorkspace | undefined) => {
-    if (ws) onWorkspace(ws);
+  let stopped = false;
+  const refresh = () => {
+    if (stopped) return;
+    void fetchCloudWorkspace(userId)
+      .then(workspace => { if (!stopped && workspace) onWorkspace(workspace); })
+      .catch(error => { if (!stopped) console.warn('Could not refresh the workspace:', error); });
   };
-
-  // Listen to cross-tab updates in the same browser (shared singleton)
   const localBc = getLocalBroadcast();
-  if (localBc) {
-    try {
-      localBc.onmessage = (event) => {
-        handleWorkspace(event.data?.workspace as CloudWorkspace | undefined);
-      };
-    } catch (e) {
-      console.warn('Local broadcast listen error:', e);
-    }
-  }
+  const onLocalChange = (event: MessageEvent) => {
+    if (event.data?.userId === userId) refresh();
+  };
+  localBc?.addEventListener('message', onLocalChange);
 
-  // Primary channel: pure WebSocket Broadcast - works with no table/publication
-  // configuration, and it is the path that must never fail for realtime to work.
-  const channel = getSupabase()
-    .channel(`spenddesk-workspace-${userId}`)
-    .on('broadcast', { event: 'workspace_update' }, (payload) => {
-      handleWorkspace(payload.payload?.workspace as CloudWorkspace | undefined);
-    })
+  // Broadcasts and database change events are invalidation hints. Fetch the
+  // signed-in owner's row using RLS instead of applying a channel payload.
+  const client = getSupabase();
+  const channel = client.channel(`spenddesk-workspace-${userId}`)
+    .on('broadcast', { event: 'workspace_update' }, refresh)
     .subscribe();
-
   activeWorkspaceChannel = channel;
 
-  // Best-effort Postgres Changes on a SEPARATE channel. If the table is not in
-  // the realtime publication the old single-channel setup degraded to
-  // CHANNEL_ERROR and took the broadcast down with it - splitting them keeps
-  // realtime alive either way.
+  let postgresChannel: RealtimeChannel | null = null;
   try {
-    postgresChannel = getSupabase()
-      .channel(`spenddesk-workspace-db-${userId}`)
+    postgresChannel = client.channel(`spenddesk-workspace-db-${userId}`)
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'user_workspaces',
         filter: `user_id=eq.${userId}`,
-      }, (payload) => {
-        handleWorkspace((payload.new as { workspace?: CloudWorkspace })?.workspace);
-      })
+      }, refresh)
       .subscribe();
-  } catch (e) {
-    console.warn('Postgres changes subscribe skipped:', e);
-    postgresChannel = null;
+  } catch (error) {
+    console.warn('Postgres workspace subscription unavailable:', error);
   }
 
+  workspaceSubscriptions.set(channel, () => {
+    stopped = true;
+    localBc?.removeEventListener('message', onLocalChange);
+    if (postgresChannel) void client.removeChannel(postgresChannel);
+    void client.removeChannel(channel);
+  });
   return channel;
 };
 
 export const unsubscribeFromCloudWorkspace = (channel: RealtimeChannel | null) => {
-  if (activeWorkspaceChannel === channel) {
-    activeWorkspaceChannel = null;
-  }
-  if (postgresChannel) {
-    void getSupabase().removeChannel(postgresChannel);
-    postgresChannel = null;
-  }
-  const localBc = getLocalBroadcast();
-  if (localBc) {
-    try { localBc.onmessage = null; } catch {}
-  }
-  if (channel) void getSupabase().removeChannel(channel);
+  if (!channel) return;
+  if (activeWorkspaceChannel === channel) activeWorkspaceChannel = null;
+  workspaceSubscriptions.get(channel)?.();
+  workspaceSubscriptions.delete(channel);
 };

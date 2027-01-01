@@ -445,7 +445,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
       ? 'Start tracking your money in seconds'
       : mode === 'forgot'
         ? 'We will email you a secure reset link'
-        : 'Sign in to continue to SpendDesk';
+        : 'Sign in to continue to SpendReserve';
 
   return (
     <div className="min-h-screen w-full bg-[#f0f4f5] text-slate-900">
@@ -465,7 +465,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
           <div className="relative z-10 w-full max-w-[720px]">
             <div className="flex items-center gap-2.5">
               <SpendDeskLogo variant="icon" size="md" />
-              <span className="text-[19px] font-black tracking-tight text-white">SpendDesk</span>
+              <span className="text-[19px] font-black tracking-tight text-white">SpendReserve</span>
             </div>
 
             <h1 className="mt-3 max-w-[13ch] text-[22px] font-black leading-[1.08] tracking-[-0.03em] sm:text-4xl lg:mt-8 lg:text-[42px] lg:[@media(max-height:820px)]:mt-4 lg:[@media(max-height:820px)]:text-[36px]">

@@ -19,7 +19,8 @@
     "test:qa-endpoints": "tsx scripts/verify-qa-endpoints.ts",
     "audit:qa": "tsx scripts/qa-security-report.ts",
     "test:workspace-sql": "tsx scripts/verify-workspace-sql.ts",
-    "test:premium": "node --import tsx --test tests/qa-premium-sheets.test.ts"
+    "test:premium": "node --import tsx --test tests/qa-premium-sheets.test.ts",
+    "test:standalone": "node scripts/verify-standalone.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -48,5 +49,12 @@
     "tailwindcss": "3.4.17",
     "tsx": "^4.21.0",
     "typescript": "^5.6.3"
+  },
+  "overrides": {
+    "ws": "8.23.4",
+    "semver": "6.3.2",
+    "archiver-utils": {
+      "glob": "15.0.14"
+    }
   }
 }

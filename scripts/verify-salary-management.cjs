@@ -1,6 +1,6 @@
 // Run with the project's TypeScript dependency: node scripts/verify-salary-management.cjs
-const assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript');
-require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
+const assert=require('node:assert/strict');
+require('./verifier-loader.cjs');
 const mem=new Map();global.localStorage={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,String(v)),removeItem:k=>mem.delete(k)};
 const {salaryLedger,validateSalaryChange}=require('../src/lib/salaryLedger.ts');
 const {calculateSummary}=require('../src/lib/calculations.ts');

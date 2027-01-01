@@ -115,12 +115,23 @@ export class WorkspaceController {
     this.store.update((state) => ({ ...state, workspace: state.workspace ? { ...state.workspace, lendItems } : state.workspace }));
   }
 
+  private cloudBase: { scope: string; workspace: CloudWorkspace } | null = null;
+
+  getCloudBase(): CloudWorkspace | null {
+    return this.cloudBase?.scope === this.scope ? this.cloudBase.workspace : null;
+  }
+
+  rememberCloudBase(workspace: CloudWorkspace): void {
+    if (workspace.owner === this.scope) this.cloudBase = { scope: this.scope, workspace };
+  }
+
   /** Apply an already-authorized cloud snapshot. Owner validation happens
    * before writes, preventing a delayed channel message from another account
    * overwriting this page's local workspace. */
   applyCloudWorkspace(remote: CloudWorkspace): boolean {
     this.assertLegacyWritable();
     if (remote.owner && remote.owner !== this.scope) return false;
+    this.cloudBase = { scope: this.scope, workspace: remote };
     const scope = this.scope;
     const transactions = remote.transactions || [];
     const lendItems = remote.lendItems || [];

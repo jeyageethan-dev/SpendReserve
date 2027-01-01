@@ -1,4 +1,5 @@
 import './authentication-runtime.css';
+import '../../reserve.css';
 import { readThemePreference, resolveTheme } from '../design-system/theme';
 
 export type LegalDocKind = 'terms' | 'privacy';
@@ -7,9 +8,9 @@ const DOCUMENTS: Record<LegalDocKind, { title: string; sections: Array<[string, 
   terms: {
     title: 'Terms of Service',
     sections: [
-      ['1. About SpendDesk', 'SpendDesk is intended to help users organize personal financial records, track income and expenses, manage budgets, and monitor lending and borrowing.'],
+      ['1. About SpendReserve', 'SpendReserve is intended to help users organize personal financial records, track income and expenses, manage budgets, and monitor lending and borrowing.'],
       ['2. Your account', 'You are responsible for providing accurate account information and protecting your sign-in credentials. Do not use another person’s account without authorization.'],
-      ['3. Your financial records', 'Review entries, balances and calculations before relying on them. SpendDesk is a record-management tool and does not provide professional financial, tax or investment advice.'],
+      ['3. Your financial records', 'Review entries, balances and calculations before relying on them. SpendReserve is a record-management tool and does not provide professional financial, tax or investment advice.'],
       ['4. Acceptable use', 'Use the service lawfully. Do not attempt unauthorized access, misuse integrations, or interfere with the operation of the service.'],
       ['5. Connected services', 'Optional third-party services may have their own terms and permission requirements. Review these before connecting an account.'],
       ['6. Changes and support [Owner Review Required]', 'The final terms should explain service availability, account closure, applicable law, changes to these terms, and the verified support contact.'],
@@ -18,7 +19,7 @@ const DOCUMENTS: Record<LegalDocKind, { title: string; sections: Array<[string, 
   privacy: {
     title: 'Privacy Policy',
     sections: [
-      ['1. Overview', 'This policy is intended to describe how SpendDesk handles personal information and financial records. The final policy must reflect the actual deployed application.'],
+      ['1. Overview', 'This policy is intended to describe how SpendReserve handles personal information and financial records. The final policy must reflect the actual deployed application.'],
       ['2. Information involved', 'Information may include your name, email address, financial entries, categories, budget settings and lending or borrowing records, depending on the features you use.'],
       ['3. Purpose of processing', 'The intended purposes include account access, organizing financial records, generating summaries and enabling features you choose to use.'],
       ['4. Storage and connected services', 'In the current local runtime, records are stored locally in your browser. Planned integrations (Google Sheets, Google Drive, Telegram) remain inactive until explicitly connected.'],
@@ -45,6 +46,8 @@ export function renderLegalPage(kind: LegalDocKind): void {
   const doc = DOCUMENTS[kind];
   const params = new URLSearchParams(location.search);
   const from = params.get('from');
+  const clean = location.pathname.startsWith('/SpendReserve/');
+  const pagePath = (page: string) => clean ? '/SpendReserve/' + page : '/' + page;
   const suffix = from ? `?from=${encodeURIComponent(from)}${params.get('stage')==='auth'?'&stage=auth'+(params.get('draft')==='1'?'&draft=1':''):''}` : '';
 
   const applyTheme = () => {
@@ -58,12 +61,13 @@ export function renderLegalPage(kind: LegalDocKind): void {
   const goBack = () => {
     if (from === 'authentication') {
       if (history.length > 1) { history.back(); return; }
+      if (clean) { location.href = pagePath('login/'); return; }
       location.href = new URL('./authentication.html'+(params.get('stage')==='auth'?'?stage=auth'+(params.get('draft')==='1'?'&draft=1':''):''),location.href).href;
       return;
     }
-    if (from === 'settings') { location.href = '/native-shell-preview.html?route=settings'; return; }
+    if (from === 'settings') { location.href = clean ? pagePath('app/?route=settings') : '/native-shell-preview.html?route=settings'; return; }
     if (history.length > 1) { history.back(); return; }
-    location.href = '/native-shell-preview.html';
+    location.href = clean ? pagePath('app/') : '/native-shell-preview.html';
   };
 
   document.body.innerHTML = `
@@ -71,7 +75,7 @@ export function renderLegalPage(kind: LegalDocKind): void {
       <div class="app" data-page="${kind}">
         <header>
           <button type="button" class="iconbtn back" data-a="back" aria-label="Back">${icon('back', 18)}</button>
-          <div class="brand"><span class="mark">${icon('wallet', 19)}</span>Spend Desk</div>
+          <div class="brand"><span class="sr-symbol"></span><span class="sr-name">SpendReserve</span></div>
           <div class="spacer"></div>
           <button type="button" class="iconbtn" data-a="help" aria-label="Help">${icon('help', 18)}</button>
         </header>
@@ -83,14 +87,14 @@ export function renderLegalPage(kind: LegalDocKind): void {
               ${doc.sections.map(([h, p]) => `<h2 style="font-size:14px;margin:21px 0 6px;font-weight:650;color:var(--ink)">${h}</h2><p style="font-size:13px;line-height:1.8;color:var(--muted);margin:0">${p}</p>`).join('')}
               <div class="docfooter" style="margin-top:25px;border-top:1px solid var(--line);padding-top:16px">
                 <button type="button" class="secondary" data-a="back">Back</button>
-                <div class="legal"><a href="/terms.html${suffix}">Terms of Service</a> · <a href="/privacy.html${suffix}">Privacy Policy</a></div>
+                <div class="legal"><a href="${pagePath('terms.html')}${suffix}">Terms of Service</a> · <a href="${pagePath('privacy.html')}${suffix}">Privacy Policy</a></div>
               </div>
             </article>
           </section>
         </main>
         <dialog class="dialog" aria-label="Account help">
           <div class="dialoghead">Account help<button type="button" class="iconbtn" data-a="close" aria-label="Close">${icon('close')}</button></div>
-          <p>Find help with your SpendDesk account.</p>
+          <p>Find help with your SpendReserve account.</p>
           <button type="button" class="helpitem" data-a="recover">${icon('lock')}Reset your password${icon('arrow', 14)}</button>
           <button type="button" class="helpitem" data-a="trouble">${icon('help')}Trouble logging in?${icon('arrow', 14)}</button>
           <button type="button" class="helpitem" data-a="terms">${icon('doc')}Terms of Service${icon('arrow', 14)}</button>

@@ -1,5 +1,6 @@
 import React from 'react';
-import spendDeskLogoPng from '../assets/images/spenddesk_logo.png';
+import reserveLight from '../../sr-light.png';
+import reserveDark from '../../sr-dark.png';
 
 interface SpendDeskLogoProps {
   className?: string;
@@ -13,7 +14,7 @@ export const SpendDeskLogo: React.FC<SpendDeskLogoProps> = ({
   size = 'md',
 }) => {
   // Brand logo green (#10B77F) matching uploaded logo PNG
-  const primaryColor = '#10B77F';
+  const primaryColor = '#326B56';
 
   const iconDimensions = {
     sm: 'w-7 h-7',
@@ -31,11 +32,10 @@ export const SpendDeskLogo: React.FC<SpendDeskLogoProps> = ({
 
   // Exact uploaded PNG logo image element
   const logoImage = (
-    <img
-      src={spendDeskLogoPng}
-      alt="SpendDesk Logo"
-      className="w-full h-full object-contain select-none"
-    />
+    <>
+      <img src={reserveLight} alt="SpendReserve" className="h-full w-full select-none object-contain dark:hidden" />
+      <img src={reserveDark} alt="SpendReserve" className="hidden h-full w-full select-none object-contain dark:block" />
+    </>
   );
 
   if (variant === 'icon') {
@@ -59,7 +59,7 @@ export const SpendDeskLogo: React.FC<SpendDeskLogoProps> = ({
       <div className={`shrink-0 h-9 sm:h-10 flex items-center gap-2 ${className}`}>
         <div className="h-full aspect-square">{logoImage}</div>
         <span className="text-xl font-black tracking-tight" style={{ color: primaryColor }}>
-          SpendDesk
+          SpendReserve
         </span>
       </div>
     );
@@ -75,7 +75,7 @@ export const SpendDeskLogo: React.FC<SpendDeskLogoProps> = ({
           className={`${textSizes} leading-none font-sans tracking-tight`}
           style={{ color: primaryColor }}
         >
-          Spend<span className="font-black" style={{ color: primaryColor }}>Desk</span>
+          Spend<span className="font-black" style={{ color: primaryColor }}>Reserve</span>
         </span>
       </div>
     </div>

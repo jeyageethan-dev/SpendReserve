@@ -1,28 +1,15 @@
 import { getStoredSupabaseConfig, getSupabase } from './supabase';
 import { pushAuthTrace } from './authPhase';
 
-/**
- * Server-side Google token minting (P2s).
- *
- * After the initial consent, Google's offline refresh token lives in the
- * `google_refresh_tokens` table (RLS: one row per user). The `sheets-token`
- * edge function trades it for a fresh Sheets/Drive access token - so the
- * browser never has to open a Google popup or redirect again. This is the
- * difference between "reconnect every hour-ish" and "sign in once, stay
- * connected for months, zero popups".
- *
- * Every caller must treat `null` as "server not available yet" and fall back
- * to the existing GIS/silent-interactive ladder - the feature degrades to
- * today's behaviour instead of breaking.
- */
-
+// Legacy renewal for accounts with an existing server-side Google grant.
+// Secure Sheets refreshes its provider token inside the Edge proxy instead.
 let cachedToken: string | null = null;
 let cachedExpiresAt = 0;
 /** Which Supabase user the cached server token was minted for. */
 let cachedTokenUserId: string | null = null;
 
 /** Ask our backend for a fresh Google Sheets/Drive access token. Zero Google UI. */
-export const fetchSheetsTokenFromServer = async (): Promise<{
+export const fetchSheetsTokenFromServer = async (email: string): Promise<{
   token: string;
   expiresInSeconds: number;
 } | null> => {
@@ -30,7 +17,7 @@ export const fetchSheetsTokenFromServer = async (): Promise<{
   try {
     const supabase = getSupabase();
     const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.access_token) return null;
+    if (!session?.access_token || session.user.email?.toLowerCase() !== email) return null;
     userId = session.user?.id || null;
 
     // In-memory cache with a 60s safety margin - but only for the SAME user.

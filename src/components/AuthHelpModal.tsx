@@ -53,10 +53,10 @@ export const AuthHelpModal: React.FC<AuthHelpModalProps> = ({
           <div className="p-4 bg-[#eaf5f0] border border-[#116b4e]/30 rounded-2xl space-y-2">
             <div className="flex items-center gap-2 text-[#116b4e] font-bold">
               <ShieldCheck className="w-4 h-4 text-[#116b4e] shrink-0" />
-              <span>100% Free &amp; Private — No Sign-In Required</span>
+              <span>Your account and local records</span>
             </div>
             <p className="text-xs text-slate-700 leading-relaxed md:text-sm">
-              This app is designed to work completely offline on your device. Every transaction, cash balance, category, and lend/borrow record is saved directly to your private browser storage. You can use all features freely without signing in.
+              Sign in is required to open the app on a new device. On this device, you can keep using previously saved local records offline.
             </p>
           </div>
 
@@ -67,7 +67,7 @@ export const AuthHelpModal: React.FC<AuthHelpModalProps> = ({
               <span>How Google Sheets Sync Works</span>
             </div>
             <p className="leading-relaxed">
-              Google Sign-In is an optional feature for users who want automatic cloud backups directly to a personal spreadsheet in their own Google Drive account.
+              Connect a spreadsheet to sync records from your account. Download a separate backup from Settings to keep a copy you can restore.
             </p>
             
             <div className="pt-1 space-y-2">
@@ -76,7 +76,7 @@ export const AuthHelpModal: React.FC<AuthHelpModalProps> = ({
                   &bull; Why did Google show an authorization prompt or warning?
                 </span>
                 <span className="text-slate-600 text-[11px] block leading-normal md:text-xs">
-                  Because Google Sheets and Drive permissions allow creating and updating spreadsheets, Google requires authorization. If your account is not authorized or cloud sync is unavailable, you can use the app fully in offline mode with complete safety.
+                  Because Google Sheets and Drive permissions allow creating and updating spreadsheets, Google requires authorization. When cloud sync is unavailable, you can work with records already saved on this device.
                 </span>
               </div>
 

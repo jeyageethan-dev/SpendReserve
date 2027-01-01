@@ -42,7 +42,6 @@ import {
   resetToDefaultCategoryDefs,
   CategoryDef,
   exportFullBackupJson,
-  importFullBackupJson,
   loadStoredProfile,
   saveStoredProfile
 } from '../lib/storage';
@@ -63,6 +62,7 @@ import { generateBankStatementPdf } from '../lib/statementPdf';
 import { triggerFeedback, isSoundFeedbackEnabled, setSoundFeedbackEnabled } from '../lib/haptics';
 import { getNativePushStatus, listNotificationLogs, subscribeToNativePush, unsubscribeNativePush, NativePushStatus } from '../lib/webPush';
 import './approved-settings-integration.css';
+import { FamilyAccountPanel } from './FamilyAccountPanel';
 
 interface IosSwitchProps {
   checked: boolean;
@@ -130,12 +130,15 @@ interface SettingsViewProps {
   onUpdateProfile?: (updated: Partial<UserProfile>) => void;
   onUpdateCategories?: (cats: CategoryDef[]) => void;
   onResetAllData?: () => void;
-  onRestoreTransactions?: (txs: Transaction[], lends?: LendItem[]) => void;
+  onRestoreBackup?: (content: string, scope: string) => { success: boolean; message: string };
   /** Wipe this device's sign-in state (session, Google token) without touching data. */
   onResetSignIn?: () => void;
   initialSection?: 'main' | 'categories' | 'preferences' | 'budget' | 'cloud' | 'data' | 'about' | 'profile';
   onNotification?: (msg: string, type?: 'success' | 'info' | 'error') => void;
   totalCashBalance?: number;
+  familyActiveOwnerId?: string | null;
+  onSwitchFamilyAccount?: (ownerId: string) => void;
+  onExitFamilyAccount?: () => void;
 }
 
 const COMMON_CURRENCIES = [
@@ -194,10 +197,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdateProfile,
   onUpdateCategories,
   onResetAllData,
-  onRestoreTransactions,
+  onRestoreBackup,
   onResetSignIn,
   initialSection = 'main',
   onNotification,
+  familyActiveOwnerId = null,
+  onSwitchFamilyAccount,
+  onExitFamilyAccount,
 }) => {
   const workspaceEmail = storageEmail || user?.email || 'guest';
   // Navigation: 'main' is the WhatsApp-style Profile + options menu; clicking an option opens its sub-page
@@ -767,27 +773,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     onNotification?.('Opening printable financial report...', 'info');
   };
 
-  // JSON Restore
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // Re-check the current workspace before committing an asynchronous file read.
+  const restoreContext = useRef({ workspaceEmail, familyActiveOwnerId, onRestoreBackup });
+  restoreContext.current = { workspaceEmail, familyActiveOwnerId, onRestoreBackup };
+  const backupReader = useRef<FileReader | null>(null);
+  useEffect(() => () => { backupReader.current?.abort(); }, []);
+
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !onRestoreBackup) return;
+    if (familyActiveOwnerId) {
+      onNotification?.('Return to your own account before restoring a backup.', 'error');
+      return;
+    }
+    backupReader.current?.abort();
     const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
-      if (!content) return;
-      const res = importFullBackupJson(content, workspaceEmail);
-      if (res.success) {
-        setCategories(loadStoredCategoryDefs(workspaceEmail));
-        onCloudSyncRequested?.();
-        onRestoreTransactions?.(transactions, lendItems);
-        onNotification?.(res.message, 'success');
-        setTimeout(() => {
-          window.location.reload();
-        }, 1200);
-      } else {
-        onNotification?.(res.message, 'error');
+    backupReader.current = reader;
+    reader.onload = () => {
+      const current = restoreContext.current;
+      if (current.workspaceEmail !== workspaceEmail || current.familyActiveOwnerId ||
+          typeof reader.result !== 'string' || !current.onRestoreBackup) {
+        onNotification?.('The workspace changed. Select the backup again to restore it.', 'error');
+        return;
       }
+      const result = current.onRestoreBackup(reader.result, workspaceEmail);
+      if (result.success) setCategories(loadStoredCategoryDefs(workspaceEmail));
+      onNotification?.(result.message, result.success ? 'success' : 'error');
     };
+    reader.onerror = () => onNotification?.('The backup file could not be read.', 'error');
     reader.readAsText(file);
   };
 
@@ -898,6 +912,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* ============================================================== */}
             {currentSubPage === 'main' && (
               <div className="grid grid-cols-1 gap-6">
+                <FamilyAccountPanel
+                  currentUserId={user?.id}
+                  activeOwnerId={familyActiveOwnerId}
+                  onSwitch={onSwitchFamilyAccount || (() => {})}
+                  onExit={onExitFamilyAccount || (() => {})}
+                />
                 {/* Left Column on Desktop: Profile Card & Quick Info */}
                 <div className="space-y-4">
                   {/* Profile overview */}
@@ -1896,7 +1916,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <span>100% Local-First Privacy</span>
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed md:text-sm">
-                    SpendDesk operates offline-first. Your financial data, debts, and categories never leave your browser storage unless you choose to sync with your personal Google Sheets account.
+                    SpendReserve operates offline-first. Your financial data, debts, and categories never leave your browser storage unless you choose to sync with your personal Google Sheets account.
                   </p>
 
                   <div className="grid grid-cols-2 gap-3 pt-2">

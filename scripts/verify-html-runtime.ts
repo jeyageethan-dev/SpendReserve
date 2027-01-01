@@ -7,14 +7,16 @@ import { htmlRuntimePath, safeHtmlRuntimeRoute } from '../src/html-runtime/navig
 const root = resolve(import.meta.dirname, '..');
 const read = (file: string) => readFileSync(resolve(root, file), 'utf8');
 
-assert.ok(existsSync(resolve(root, 'html-runtime.html')), 'HTML-first entry must exist');
-const entry = read('html-runtime.html');
-assert.match(entry, /<script type="module" src="\/src\/html-runtime\/entry\.ts"><\/script>/);
-assert.doesNotMatch(entry, /src="[^"']*main\.tsx"/, 'HTML entry must not mount the React root');
-assert.doesNotMatch(read('src/html-runtime/entry.ts'), /from ['"]react['"]/, 'HTML runtime module must not import React');
-
-const vite = read('vite.config.ts');
-assert.match(vite, /html-runtime\.html/, 'Vite must build the HTML-first entry');
+const dist = resolve(root, process.env.VERIFY_HTML_DIST || 'dist');
+assert.ok(existsSync(resolve(dist, 'html-runtime.html')), 'Vite must build the HTML-first entry');
+const html = readFileSync(resolve(dist, 'html-runtime.html'), 'utf8');
+assert.match(html, /id="spenddesk-html-runtime"/);
+const asset = html.match(/<script type="module"[^>]* src="(?:\.\/|\/)?(assets\/html-runtime-[^"]+\.js)"/)?.[1];
+assert.ok(asset, 'HTML foundation must load its own built module');
+const javascript = readFileSync(resolve(dist, asset), 'utf8');
+assert.match(javascript, /Ready — engine initialized, no React mounted/);
+assert.doesNotMatch(html, /src="[^"]*(?:main\.tsx|assets\/app-)/);
+assert.doesNotMatch(read('src/html-runtime/entry.ts'), /from ['"]react['"]/);
 
 const state = createInitialHtmlRuntimeState('foundation');
 assert.equal(state.schemaVersion, 1);

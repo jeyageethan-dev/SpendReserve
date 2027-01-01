@@ -6,14 +6,28 @@ import type { CloudWorkspace } from '../lib/cloudWorkspace';
 import type { RuntimeWorkspace } from './contracts';
 import { getStoredSupabaseConfig, getSupabase } from '../lib/supabase';
 import { isProductionWorkspaceUrl, isCleanWorkspaceUrl, isProductionAuthenticationUrl, productionSupabaseKey, productionSupabaseUrl, productionWorkspaceRoot } from './production-workspace';
+import { fc12StagingWorkspaceBuild, fc12WorkspacePath, isFc12StagingLocation, readFc12StagingConfig } from './fc12-staging';
 import { resolveWorkspaceAccess } from './stage-release-access';
 
 export const productionWorkspaceBuild = import.meta.env?.MODE === 'production-rollout';
-export const isDraftStage = () => isAuthStage() && (productionWorkspaceBuild&&isCleanWorkspaceUrl(new URL(location.href))||new URLSearchParams(location.search).get('draft') === '1');
-export const isAuthStage = () => productionWorkspaceBuild&&(isCleanWorkspaceUrl(new URL(location.href))||isProductionAuthenticationUrl(new URL(location.href)))||new URLSearchParams(location.search).get('stage') === 'auth';
+export const cleanWorkspaceBuild = productionWorkspaceBuild || fc12StagingWorkspaceBuild;
+export const workspaceRoot = () => fc12StagingWorkspaceBuild
+  ? new URL(fc12WorkspacePath, readFc12StagingConfig(import.meta.env).origin).href
+  : productionWorkspaceRoot;
+const stagingRoute = () => fc12StagingWorkspaceBuild
+  && isFc12StagingLocation(new URL(location.href), readFc12StagingConfig(import.meta.env).origin);
+export const isDraftStage = () => isAuthStage() && (
+  (fc12StagingWorkspaceBuild && location.pathname.startsWith(fc12WorkspacePath + 'app')) ||
+  (productionWorkspaceBuild && isCleanWorkspaceUrl(new URL(location.href))) ||
+  new URLSearchParams(location.search).get('draft') === '1'
+);
+export const isAuthStage = () => stagingRoute() ||
+  (productionWorkspaceBuild && (isCleanWorkspaceUrl(new URL(location.href)) || isProductionAuthenticationUrl(new URL(location.href)))) ||
+  new URLSearchParams(location.search).get('stage') === 'auth';
 // Public browser key only. RLS, not secrecy of this key, protects user rows.
 let client: SupabaseClient | undefined;
 export const stageClient = () => {
+  if (fc12StagingWorkspaceBuild) return getSupabase();
   if (productionWorkspaceBuild) {
     const configuredUrl = new URL(getStoredSupabaseConfig().url);
     if (!isProductionWorkspaceUrl(new URL(location.href)) ||
@@ -27,9 +41,9 @@ export const stageClient = () => {
   });
 };
 export function stageUrl(page: 'auth' | 'shell', reset = false) {
-  if(productionWorkspaceBuild&&page==='shell')return new URL('app/',productionWorkspaceRoot);
-  if(productionWorkspaceBuild&&page==='auth'){
-    const url=new URL('login/',productionWorkspaceRoot);
+  if(cleanWorkspaceBuild&&page==='shell')return new URL('app/',workspaceRoot());
+  if(cleanWorkspaceBuild&&page==='auth'){
+    const url=new URL('login/',workspaceRoot());
     if(reset)url.searchParams.set('page','reset');
     return url;
   }
@@ -41,7 +55,7 @@ export function stageUrl(page: 'auth' | 'shell', reset = false) {
 }
 // Production authentication returns through the owner-verified root router.
 export async function enterStageShell() {
-  if (!productionWorkspaceBuild) { location.replace(stageUrl('shell').href); return; }
+  if (!cleanWorkspaceBuild) { location.replace(stageUrl('shell').href); return; }
   const client = stageClient();
   const {data,error} = await client.auth.getSession();
   if (error || !data.session) throw Error('Authentication session unavailable');
@@ -136,9 +150,9 @@ export async function loadStageWorkspace(onInvalidated: () => void) {
     // its normal sync/retry affordance instead of trapping the user on the
     // generic "close other tabs" screen.
     console.warn('Cloud workspace read failed; opening safe read-only shell.', error);
-    if (owner) {
+    if (owner && !invalidated) {
       const { data: { user: fallbackUser } } = await c.auth.getUser().catch(() => ({ data: { user: null as User | null } }));
-      if (fallbackUser && fallbackUser.id === owner) {
+      if (!invalidated && fallbackUser?.id === owner) {
         const fallbackWorkspace = projectStageWorkspace(fallbackUser, null);
         return {
           user: fallbackUser,

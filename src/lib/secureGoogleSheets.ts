@@ -1,5 +1,6 @@
 import { getStoredSupabaseConfig, getSupabase } from './supabase';
 import { googleProxyResponse } from './googleSheetsResponse';
+import { getCurrentWorkspaceAccount } from './workspaceAuth';
 
 /**
  * Disabled until the database migrations, Edge Function secrets, OAuth callback
@@ -10,8 +11,10 @@ export const isSecureGoogleSheetsEnabled = () => import.meta.env.VITE_ENABLE_SEC
 export const SECURE_GOOGLE_SHEETS_HANDLE = 'secure_google_sheets_connection';
 
 const invoke = async <T>(functionName: string, payload: Record<string, unknown>): Promise<T> => {
+  const account = getCurrentWorkspaceAccount();
   const { data: { session } } = await getSupabase().auth.getSession();
   if (!session?.access_token) throw new Error('Sign in is required.');
+  if (account && session.user.email?.toLowerCase() !== account) throw new Error('The signed-in account changed.');
   const { url, anonKey } = getStoredSupabaseConfig();
   const response = await fetch(`${url.replace(/\/$/, '')}/functions/v1/${functionName}`, {
     method: 'POST',
@@ -19,6 +22,7 @@ const invoke = async <T>(functionName: string, payload: Record<string, unknown>)
     body: JSON.stringify(payload),
   });
   const body = await response.json().catch(() => ({}));
+  if (account && getCurrentWorkspaceAccount() !== account) throw new Error('The signed-in account changed.');
   if (!response.ok) throw new Error(typeof body?.error === 'string' ? body.error : 'Google Sheets connection is unavailable.');
   return body as T;
 };

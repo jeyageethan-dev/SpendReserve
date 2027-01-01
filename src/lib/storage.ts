@@ -1,4 +1,6 @@
 import { Transaction, GoogleSheetMeta, BudgetConfig, LendItem } from '../types/finance';
+import { pendingSyncStorageKey } from './pendingSync';
+import { validateStageLedger } from '../html-runtime/stage-ledger-validation';
 
 const TX_STORAGE_KEY = 'money_tracker_transactions_v2';
 const DELETED_TX_IDS_KEY = 'spenddesk_deleted_tx_ids_v1';
@@ -8,6 +10,8 @@ const SHEET_META_KEY = 'money_tracker_active_sheet_v2';
 const GLOBAL_LAST_ACTIVE_SHEET_KEY = 'spenddesk_last_active_sheet_v1';
 const BUDGET_CONFIG_KEY = 'money_tracker_budget_config_v2';
 const WEBHOOK_URL_KEY = 'money_tracker_webhook_url_v2';
+const DAILY_REFRESH_KEY = 'spenddesk_daily_refresh';
+const LOCKED_DATE_KEY = 'spenddesk_locked_date';
 const LEND_STORAGE_KEY = 'money_tracker_lend_items_v2';
 const ALERT_PHONE_KEY = 'money_tracker_alert_phone_v2';
 const TELEGRAM_ALERT_KEY = 'money_tracker_telegram_alert_v1';
@@ -236,19 +240,23 @@ export const INITIAL_SAMPLE_TRANSACTIONS: Transaction[] = [];
 const SHEET_TX_STORAGE_KEY = 'spenddesk_sheet_txs_v1';
 const SHEET_LEND_STORAGE_KEY = 'spenddesk_sheet_lends_v1';
 
-export const saveSheetTransactions = (sheetId: string, transactions: Transaction[]) => {
+// Older cache entries do not identify the account that populated them.
+const sheetCacheKey = (base: string, sheetId: string, email?: string | null): string =>
+  `${base}_account_${JSON.stringify([sheetId, email?.trim().toLowerCase() || 'guest'])}`;
+
+export const saveSheetTransactions = (sheetId: string, transactions: Transaction[], email?: string | null) => {
   try {
     if (!sheetId) return;
-    localStorage.setItem(`${SHEET_TX_STORAGE_KEY}_${sheetId}`, JSON.stringify(transactions));
+    localStorage.setItem(sheetCacheKey(SHEET_TX_STORAGE_KEY, sheetId, email), JSON.stringify(transactions));
   } catch (e) {
     console.error('Failed to save sheet transactions:', e);
   }
 };
 
-export const loadSheetTransactions = (sheetId: string): Transaction[] | null => {
+export const loadSheetTransactions = (sheetId: string, email?: string | null): Transaction[] | null => {
   try {
     if (!sheetId) return null;
-    const raw = localStorage.getItem(`${SHEET_TX_STORAGE_KEY}_${sheetId}`);
+    const raw = localStorage.getItem(sheetCacheKey(SHEET_TX_STORAGE_KEY, sheetId, email));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -259,19 +267,19 @@ export const loadSheetTransactions = (sheetId: string): Transaction[] | null => 
   return null;
 };
 
-export const saveSheetLendItems = (sheetId: string, items: LendItem[]) => {
+export const saveSheetLendItems = (sheetId: string, items: LendItem[], email?: string | null) => {
   try {
     if (!sheetId) return;
-    localStorage.setItem(`${SHEET_LEND_STORAGE_KEY}_${sheetId}`, JSON.stringify(items));
+    localStorage.setItem(sheetCacheKey(SHEET_LEND_STORAGE_KEY, sheetId, email), JSON.stringify(items));
   } catch (e) {
     console.error('Failed to save sheet lend items:', e);
   }
 };
 
-export const loadSheetLendItems = (sheetId: string): LendItem[] | null => {
+export const loadSheetLendItems = (sheetId: string, email?: string | null): LendItem[] | null => {
   try {
     if (!sheetId) return null;
-    const raw = localStorage.getItem(`${SHEET_LEND_STORAGE_KEY}_${sheetId}`);
+    const raw = localStorage.getItem(sheetCacheKey(SHEET_LEND_STORAGE_KEY, sheetId, email));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -282,11 +290,11 @@ export const loadSheetLendItems = (sheetId: string): LendItem[] | null => {
   return null;
 };
 
-export const clearSheetCache = (sheetId: string) => {
+export const clearSheetCache = (sheetId: string, email?: string | null) => {
   try {
     if (!sheetId) return;
-    localStorage.removeItem(`${SHEET_TX_STORAGE_KEY}_${sheetId}`);
-    localStorage.removeItem(`${SHEET_LEND_STORAGE_KEY}_${sheetId}`);
+    localStorage.removeItem(sheetCacheKey(SHEET_TX_STORAGE_KEY, sheetId, email));
+    localStorage.removeItem(sheetCacheKey(SHEET_LEND_STORAGE_KEY, sheetId, email));
   } catch (e) {}
 };
 
@@ -316,9 +324,27 @@ export const saveStoredTransactions = (transactions: Transaction[], email?: stri
   }
 };
 
+const adoptLegacyAccountSetting = (baseKey: string, recordedOwner: string | null) => {
+  const legacy = localStorage.getItem(baseKey);
+  const attribution = `${baseKey}_legacy_unattributed`;
+  if (legacy === null || localStorage.getItem(attribution) !== null) return;
+  if (!recordedOwner || recordedOwner === 'guest') {
+    localStorage.setItem(attribution, 'true');
+    return;
+  }
+  const scoped = getScopedKey(baseKey, recordedOwner);
+  if (localStorage.getItem(scoped) === null) localStorage.setItem(scoped, legacy);
+  localStorage.removeItem(baseKey);
+};
+
 export const saveLastUserEmail = (email?: string | null) => {
   try {
     if (email && email.trim() && email !== 'guest') {
+      // Migrate before switching the last-account marker to the new user.
+      const previous = loadLastUserEmail();
+      for (const key of [WEBHOOK_URL_KEY, DAILY_REFRESH_KEY, LOCKED_DATE_KEY]) {
+        adoptLegacyAccountSetting(key, previous);
+      }
       localStorage.setItem(LAST_USER_EMAIL_KEY, email.trim().toLowerCase());
     }
   } catch {}
@@ -640,26 +666,46 @@ export const saveStoredBudgetConfig = (config: BudgetConfig, email?: string | nu
   }
 };
 
-export const loadStoredWebhookUrl = (): string => {
+const loadAccountSetting = (key: string, email?: string | null): string | null => {
   try {
-    return localStorage.getItem(WEBHOOK_URL_KEY) || '';
-  } catch (e) {
-    return '';
+    adoptLegacyAccountSetting(key, loadLastUserEmail());
+    return localStorage.getItem(getScopedKey(key, email));
+  } catch {
+    return null;
   }
 };
 
-export const saveStoredWebhookUrl = (url: string) => {
+export const loadStoredWebhookUrl = (email?: string | null): string =>
+  loadAccountSetting(WEBHOOK_URL_KEY, email) || '';
+
+export const saveStoredWebhookUrl = (url: string, email?: string | null) => {
   try {
-    if (url) {
-      localStorage.setItem(WEBHOOK_URL_KEY, url);
-    } else {
-      localStorage.removeItem(WEBHOOK_URL_KEY);
-    }
-  } catch (e) {
-    console.error('Failed to save webhook URL:', e);
+    adoptLegacyAccountSetting(WEBHOOK_URL_KEY, loadLastUserEmail());
+    // Store an explicit empty value so removing a setting cannot revive it.
+    localStorage.setItem(getScopedKey(WEBHOOK_URL_KEY, email), url);
+  } catch (error) {
+    console.error('Failed to save webhook URL:', error);
   }
 };
 
+export const loadStoredDailyRefresh = (email?: string | null): boolean =>
+  loadAccountSetting(DAILY_REFRESH_KEY, email) !== 'off';
+
+export const loadStoredLockedDate = (email?: string | null): string | null =>
+  loadAccountSetting(LOCKED_DATE_KEY, email);
+
+export const saveStoredDailyRefresh = (enabled: boolean, email?: string | null, lockedDate?: string) => {
+  try {
+    adoptLegacyAccountSetting(DAILY_REFRESH_KEY, loadLastUserEmail());
+    adoptLegacyAccountSetting(LOCKED_DATE_KEY, loadLastUserEmail());
+    localStorage.setItem(getScopedKey(DAILY_REFRESH_KEY, email), enabled ? 'on' : 'off');
+    const dateKey = getScopedKey(LOCKED_DATE_KEY, email);
+    if (enabled) localStorage.removeItem(dateKey);
+    else if (lockedDate) localStorage.setItem(dateKey, lockedDate);
+  } catch (error) {
+    console.error('Failed to save daily refresh setting:', error);
+  }
+};
 
 export interface CustomCategoryDef {
   name: string;
@@ -731,32 +777,131 @@ export const exportFullBackupJson = (email?: string | null): string => {
   return JSON.stringify(data, null, 2);
 };
 
-export const importFullBackupJson = (jsonString: string, email?: string | null): { success: boolean; message: string; count?: number } => {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const isId = (value: unknown): value is string => isText(value) && value.trim().length > 0;
+const isLedgerDate = (value: unknown): boolean => {
+  if (!isText(value) || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
+
+const isBackupTransaction = (row: unknown): row is Transaction =>
+  isRecord(row) && isId(row.id) && isLedgerDate(row.date) &&
+  ['cash_added', 'cash_expense', 'card_expense'].some(type => row.type === type) &&
+  ['Cash', 'Card', 'Bank Transfer'].some(method => row.paymentMethod === method) &&
+  isNumber(row.amount) && row.amount > 0 && isNumber(row.createdAt) &&
+  isText(row.category) && isText(row.notes) &&
+  (row.isCarryForward === undefined || typeof row.isCarryForward === 'boolean');
+
+const isBackupLoan = (row: unknown): row is LendItem =>
+  isRecord(row) && isId(row.id) && isLedgerDate(row.date) &&
+  (row.type === 'lent' || row.type === 'borrowed') && (row.status === 'pending' || row.status === 'settled') &&
+  isNumber(row.amount) && row.amount > 0 && isNumber(row.createdAt) &&
+  isText(row.personName) && isText(row.thingsOrReason);
+
+const isBackupCategory = (row: unknown): row is CategoryDef =>
+  isRecord(row) && isId(row.id) && isText(row.name) && isText(row.iconName) &&
+  (row.color === undefined || isText(row.color)) &&
+  (row.type === undefined || row.type === 'Income' || row.type === 'Expense');
+
+type RestoreResult =
+  | { success: true; message: string; count: number; backup: FullAppDataBackup }
+  | { success: false; message: string };
+
+export const importFullBackupJson = (jsonString: string, email?: string | null): RestoreResult => {
+  let data: unknown;
   try {
-    const data = JSON.parse(jsonString);
-    if (!data || typeof data !== 'object') {
-      return { success: false, message: 'Invalid JSON format.' };
-    }
-    if (Array.isArray(data.transactions)) {
-      saveStoredTransactions(data.transactions, email);
-    }
-    if (Array.isArray(data.lendItems)) {
-      saveStoredLendItems(data.lendItems, email);
-    }
-    if (Array.isArray(data.categories) && data.categories.length > 0) {
-      saveStoredCategoryDefs(data.categories, email);
-    }
-    if (data.budgetConfig && typeof data.budgetConfig === 'object') {
-      saveStoredBudgetConfig(data.budgetConfig, email);
-    }
-    if (typeof data.alertPhone === 'string') {
-      saveStoredAlertPhone(data.alertPhone, email);
-    }
-    const txCount = Array.isArray(data.transactions) ? data.transactions.length : 0;
-    return { success: true, message: `Successfully restored ${txCount} transactions and system settings.`, count: txCount };
-  } catch (err: any) {
-    return { success: false, message: err?.message || 'Failed to parse backup JSON.' };
+    data = JSON.parse(jsonString);
+  } catch {
+    return { success: false, message: 'The backup is not valid JSON.' };
   }
+  if (!isRecord(data) || data.version !== '3.0.0' ||
+      !isText(data.exportedAt) || !Number.isFinite(Date.parse(data.exportedAt)) ||
+      !Array.isArray(data.transactions) || !data.transactions.every(isBackupTransaction) ||
+      !Array.isArray(data.lendItems) || !data.lendItems.every(isBackupLoan) ||
+      !Array.isArray(data.categories) || !data.categories.every(isBackupCategory) ||
+      !isRecord(data.budgetConfig) || !isText(data.alertPhone)) {
+    return { success: false, message: 'The backup format or financial records are invalid.' };
+  }
+
+  // Some legacy exports omitted budget fields. Preserve defaults while
+  // rejecting invalid values for fields that are present.
+  const config = data.budgetConfig;
+  for (const key of ['monthlyBudget', 'lowCashThreshold', 'dailySpendLimit']) {
+    const value = config[key];
+    if (value !== undefined && (!isNumber(value) || value < 0)) {
+      return { success: false, message: 'The backup contains invalid budget settings.' };
+    }
+  }
+  if ((config.notifyOnLimit !== undefined && typeof config.notifyOnLimit !== 'boolean') ||
+      (config.smsAlertNumber !== undefined && !isText(config.smsAlertNumber))) {
+    return { success: false, message: 'The backup contains invalid budget settings.' };
+  }
+
+  const backup: FullAppDataBackup = {
+    version: data.version, exportedAt: data.exportedAt,
+    transactions: data.transactions, lendItems: data.lendItems, categories: data.categories,
+    budgetConfig: { ...DEFAULT_BUDGET_CONFIG, ...config }, alertPhone: data.alertPhone,
+  };
+  const prior = { transactions: loadStoredTransactions(email), lendItems: loadStoredLendItems(email) };
+  try {
+    validateStageLedger(prior, backup);
+  } catch {
+    return { success: false, message: 'The backup contains inconsistent or duplicate financial records.' };
+  }
+
+  const restoredTxIds = new Set(backup.transactions.map(row => row.id));
+  const restoredLoanIds = new Set(backup.lendItems.map(row => row.id));
+  const deletedTxIds = new Set([...loadDeletedTxIds(email), ...prior.transactions.map(row => row.id)]);
+  const deletedLoanIds = new Set([...loadLendDeletedIds(email), ...prior.lendItems.map(row => row.id)]);
+  const transactionDeletes = [...deletedTxIds].filter(id => !restoredTxIds.has(id));
+  const lendDeletes = [...deletedLoanIds].filter(id => !restoredLoanIds.has(id));
+  const writes = [
+    [TX_STORAGE_KEY, JSON.stringify(backup.transactions)],
+    [LEND_STORAGE_KEY, JSON.stringify(backup.lendItems)],
+    [UNIFIED_CATEGORIES_KEY, JSON.stringify(backup.categories)],
+    [BUDGET_CONFIG_KEY, JSON.stringify(backup.budgetConfig)],
+    [ALERT_PHONE_KEY, backup.alertPhone],
+    [DELETED_TX_IDS_KEY, JSON.stringify(transactionDeletes)],
+    [DELETED_LEND_IDS_KEY, JSON.stringify(lendDeletes)],
+  ].map(([key, value]) => ({ key: getScopedKey(key, email), value }));
+  writes.push({
+    key: pendingSyncStorageKey(email),
+    value: JSON.stringify({
+      transactionUpserts: Object.fromEntries(backup.transactions.map(row => [row.id, row])),
+      transactionDeletes,
+      lendUpserts: Object.fromEntries(backup.lendItems.map(row => [row.id, row])),
+      lendDeletes,
+      settingsDirty: true,
+      restoringBackup: true,
+    }),
+  });
+  const changed: { key: string; previous: string | null }[] = [];
+  try {
+    const savedValues = writes.map(({ key }) => localStorage.getItem(key));
+    for (const [index, { key, value }] of writes.entries()) {
+      localStorage.setItem(key, value);
+      changed.push({ key, previous: savedValues[index] });
+    }
+  } catch {
+    let recovered = true;
+    for (const { key, previous } of changed.reverse()) {
+      try {
+        if (previous === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous);
+      } catch {
+        recovered = false;
+      }
+    }
+    return { success: false, message: recovered
+      ? 'The restore could not be saved. Your previous local data was preserved.'
+      : 'The restore failed and some local data could not be recovered. Cloud sync was not requested.' };
+  }
+  const count = backup.transactions.length;
+  return { success: true, message: `Restored ${count} transactions and settings on this device.`, count, backup };
 };
 
 // Known Google Spreadsheets Registry (Strictly isolated per account)
@@ -777,7 +922,10 @@ export const loadKnownSpreadsheets = (email?: string | null): KnownSpreadsheetIt
   try {
     const key = getScopedKey(KNOWN_SPREADSHEETS_KEY, email);
     const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : [];
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string')
+      : [];
   } catch {
     return [];
   }

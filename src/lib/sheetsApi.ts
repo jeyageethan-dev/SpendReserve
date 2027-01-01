@@ -1,3 +1,4 @@
+import { getSecureGoogleSheetsStatus, isSecureGoogleSheetsEnabled, secureGoogleSheetsFetch, SECURE_GOOGLE_SHEETS_HANDLE, startSecureGoogleSheetsConnection } from './secureGoogleSheets';
 import { Transaction, SpendingSummary, CategorySummary, LendItem, TransactionType, LendType, LendStatus } from '../types/finance';
 import { 
   signInWithGoogleWorkspace, 
@@ -28,15 +29,10 @@ export const getGoogleClientId = (): string => {
   return GOOGLE_OAUTH_CLIENT_ID;
 };
 
-export const getStoredAccessToken = (): string | null => {
-  try {
-    const cached = getCachedWorkspaceToken();
-    if (cached) return cached;
-    return localStorage.getItem('money_tracker_access_token');
-  } catch {
-    return null;
-  }
-};
+export const getStoredAccessToken = getCachedWorkspaceToken;
+
+const fetchSheetsOrDrive = (url: string, options?: RequestInit): Promise<Response> =>
+  isSecureGoogleSheetsEnabled() ? secureGoogleSheetsFetch(url, options) : fetch(url, options);
 
 /**
  * Executes a Google API fetch call with automatic silent token refresh on expiry or 401.
@@ -47,6 +43,7 @@ export const fetchGoogleWithAutoRefresh = async (
   options: RequestInit = {},
   fallbackToken?: string
 ): Promise<Response> => {
+  if (isSecureGoogleSheetsEnabled()) return secureGoogleSheetsFetch(url, options);
   let token = fallbackToken || getCachedWorkspaceToken();
 
   // If token is missing, expired, or a Supabase JWT (starts with eyJ), silently refresh first
@@ -91,6 +88,13 @@ export const requestGoogleAccessToken = async (
   caller = 'token_request'
 ): Promise<string> => {
   pushAuthTrace('token_request', { promptUser, caller });
+  if (isSecureGoogleSheetsEnabled()) {
+    if ((await getSecureGoogleSheetsStatus()).connected) return SECURE_GOOGLE_SHEETS_HANDLE;
+    if (!promptUser) return '';
+    await startSecureGoogleSheetsConnection();
+    throw new Error('Finish connecting Google Sheets in Google.');
+  }
+
   const existing = getStoredAccessToken();
   if (existing && existing !== 'local_token' && !existing.startsWith('eyJ') && existing.length > 20) {
     if (!isGoogleTokenExpired()) {
@@ -161,7 +165,7 @@ export const extractSpreadsheetId = (input: string): string => {
  */
 export const fetchSpreadsheetTitle = async (accessToken: string, spreadsheetId: string): Promise<string> => {
   try {
-    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=properties.title`, {
+    const res = await fetchSheetsOrDrive(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=properties.title`, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
@@ -256,7 +260,7 @@ export interface DriveSpreadsheetItem {
 
 export const listUserSpreadsheets = async (accessToken: string): Promise<DriveSpreadsheetItem[]> => {
   const query = encodeURIComponent("mimeType='application/vnd.google-apps.spreadsheet' and trashed=false");
-  const res = await fetch(
+  const res = await fetchSheetsOrDrive(
     `https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name,webViewLink,modifiedTime)&orderBy=modifiedTime desc&pageSize=30`,
     {
       headers: {
@@ -276,7 +280,7 @@ export const listUserSpreadsheets = async (accessToken: string): Promise<DriveSp
 
 /** Permanently deletes a spreadsheet from this user's Google Drive. */
 export const deleteUserSpreadsheet = async (accessToken: string, spreadsheetId: string): Promise<void> => {
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(spreadsheetId)}`, {
+  const res = await fetchSheetsOrDrive(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(spreadsheetId)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -316,7 +320,7 @@ export const createMoneyTrackerSpreadsheet = async (
     ],
   };
 
-  const res = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+  const res = await fetchSheetsOrDrive('https://sheets.googleapis.com/v4/spreadsheets', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -350,7 +354,7 @@ export const applyTransactionsSheetDesign = async (
   dateRowIndices?: number[]
 ) => {
   try {
-    const metaRes = await fetch(
+    const metaRes = await fetchSheetsOrDrive(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets(properties,conditionalFormats)`,
       {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -769,7 +773,7 @@ export const applyTransactionsSheetDesign = async (
       requests.push({ addConditionalFormatRule: { rule, index } });
     });
 
-    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
+    await fetchSheetsOrDrive(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -792,7 +796,7 @@ const postSheetBatchUpdate = async (
   if (!requests.length) return;
   for (let i = 0; i < requests.length; i += CHUNK_SIZE) {
     const chunk = requests.slice(i, i + CHUNK_SIZE);
-    const formatRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
+    const formatRes = await fetchSheetsOrDrive(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -815,7 +819,7 @@ export const readDashboardFilter = async (
   const fallback: DashboardFilterState = { period: 'All time', startDate: '', endDate: '' };
   try {
     const cells = getDashboardFilterCells();
-    const res = await fetch(
+    const res = await fetchSheetsOrDrive(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchGet?` +
         `ranges=${encodeURIComponent(`Dashboard!${cells.period}`)}` +
         `&ranges=${encodeURIComponent(`Dashboard!${cells.from}`)}` +
@@ -846,7 +850,7 @@ export const applyDashboardSheetDesign = async (
   spreadsheetId: string,
   layout: DashboardLayout
 ) => {
-  const metaRes = await fetch(
+  const metaRes = await fetchSheetsOrDrive(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets(properties,charts)`,
     {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -927,7 +931,7 @@ export const initializeSheetLayout = async (accessToken: string, spreadsheetId: 
     ],
   };
 
-  const txHeaderResponse = await fetch(
+  const txHeaderResponse = await fetchSheetsOrDrive(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Transactions!A1:P2?valueInputOption=USER_ENTERED`,
     {
       method: 'PUT',
@@ -981,7 +985,7 @@ export const syncDashboardStats = async (
 ) => {
   // Ensure Dashboard tab exists in sheet metadata
   try {
-    const metaRes = await fetch(
+    const metaRes = await fetchSheetsOrDrive(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets(properties)`,
       { headers: { Authorization: `Bearer ${accessToken}` } }
     );
@@ -989,7 +993,7 @@ export const syncDashboardStats = async (
       const meta = await metaRes.json();
       const hasDash = meta.sheets?.some((s: any) => s.properties?.title === 'Dashboard');
       if (!hasDash) {
-        await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
+        await fetchSheetsOrDrive(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1034,7 +1038,7 @@ export const appendTransactionRow = async (
     new Date(tx.createdAt).toISOString(),
   ];
 
-  const res = await fetch(
+  const res = await fetchSheetsOrDrive(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Transactions!A1:append?valueInputOption=USER_ENTERED`,
     {
       method: 'POST',
@@ -1268,7 +1272,7 @@ export const overwriteTransactionsInSheet = async (
 ) => {
   // CRITICAL: Always clear all transaction rows from row 3 downwards first so deleted rows NEVER stay!
   try {
-    await fetch(
+    await fetchSheetsOrDrive(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Transactions!A3:P5000:clear`,
       {
         method: 'POST',
@@ -1390,7 +1394,7 @@ export const overwriteTransactionsInSheet = async (
   const endRow = rows.length + 2; // Rows start at row 3
   const targetRange = `Transactions!A3:P${endRow}`;
 
-  const writeResponse = await fetch(
+  const writeResponse = await fetchSheetsOrDrive(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${targetRange}?valueInputOption=USER_ENTERED`,
     {
       method: 'PUT',
@@ -1420,7 +1424,7 @@ export const removeLendBorrowSheetIfPresent = async (
   spreadsheetId: string
 ): Promise<void> => {
   try {
-    const metaRes = await fetch(
+    const metaRes = await fetchSheetsOrDrive(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets(properties)`,
       { headers: { Authorization: `Bearer ${accessToken}` } }
     );
@@ -1432,7 +1436,7 @@ export const removeLendBorrowSheetIfPresent = async (
     // Never delete if it's the only sheet left
     if ((meta.sheets?.length || 0) <= 1) return;
 
-    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
+    await fetchSheetsOrDrive(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1459,7 +1463,7 @@ export const ensureNamedSheet = async (
   title: string,
   gridProperties: { rowCount?: number; columnCount?: number } = {}
 ): Promise<void> => {
-  const metaRes = await fetch(
+  const metaRes = await fetchSheetsOrDrive(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets(properties)`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
@@ -1470,7 +1474,7 @@ export const ensureNamedSheet = async (
   const exists = meta.sheets?.some((s: any) => s.properties?.title === title);
   if (exists) return;
 
-  const addRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
+  const addRes = await fetchSheetsOrDrive(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({

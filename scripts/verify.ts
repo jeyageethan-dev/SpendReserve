@@ -361,14 +361,17 @@ check('addition alert keeps its expense line', addedMsg.includes('Expense:') && 
 check('addition alert keeps its balance line', addedMsg.includes('Current Balance: Rs 2,500.00'), addedMsg);
 
 section('1 · no duplicate delivery');
-await sendTelegramAlert({ chatId: '', title: '[SpendDesk Alert]', message: '🗑️ TRANSACTION DELETED\n\nType: Cash Out' });
-const outboxAfterOne = getPendingTelegramAlerts().length;
+const outboxOwner = 'alerts@example.test';
+await sendTelegramAlert({ chatId: '', title: '[SpendDesk Alert]', message: '🗑️ TRANSACTION DELETED\n\nType: Cash Out' }, outboxOwner);
+const outboxAfterOne = getPendingTelegramAlerts(outboxOwner).length;
 check('an offline delete alert is queued exactly once', outboxAfterOne === 1, String(outboxAfterOne));
-await sendTelegramAlert({ chatId: '', title: '[SpendDesk Alert]', message: '🗑️ TRANSACTION DELETED\n\nType: Cash Out' });
-const outboxAfterTwo = getPendingTelegramAlerts().length;
+await sendTelegramAlert({ chatId: '', title: '[SpendDesk Alert]', message: '🗑️ TRANSACTION DELETED\n\nType: Cash Out' }, outboxOwner);
+const outboxAfterTwo = getPendingTelegramAlerts(outboxOwner).length;
 check('a second, separate alert gets its own outbox slot', outboxAfterTwo === 2, String(outboxAfterTwo));
-const ids = getPendingTelegramAlerts().map((a) => a.id);
+const ids = getPendingTelegramAlerts(outboxOwner).map((a) => a.id);
 check('every queued alert has a unique id', new Set(ids).size === ids.length);
+
+check('anonymous and other accounts cannot see the queued alerts', getPendingTelegramAlerts().length === 0 && getPendingTelegramAlerts('other@example.test').length === 0);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 3 · FRIENDLY GOOGLE SHEET SETUP

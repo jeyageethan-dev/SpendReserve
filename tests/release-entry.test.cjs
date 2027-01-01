@@ -29,7 +29,11 @@ test('production rollout build mounts the existing app and includes the guarded 
   const entry = html.match(/src="\.\/(assets\/app-[^"]+\.js)"/)?.[1];
   assert.ok(entry);
   const javascript = readFileSync(root + entry, 'utf8');
-  assert.match(javascript, /spenddesk-workspace-candidate/);
-  assert.match(javascript, /This build is configured for the SpendDesk production site/);
+  const native = readFileSync(root + "native-shell-preview.html", "utf8");
+  const nativeEntry = native.match(/src="\.\/(assets\/native-shell-preview-[^"]+\.js)"/)?.[1];
+  assert.ok(nativeEntry);
+  assert.match(readFileSync(root + nativeEntry, "utf8"), /spenddesk-workspace-candidate/);
+  assert.match(javascript, /import\([^)]*App-/);
+  assert.match(javascript, /This build is configured for the SpendReserve production site/);
   assert.ok(readFileSync(root + 'native-shell-preview.html', 'utf8'));
 });

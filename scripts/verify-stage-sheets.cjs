@@ -1,5 +1,5 @@
-const fs=require('node:fs'),assert=require('node:assert/strict'),ts=require('typescript'),Module=require('node:module');
-require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
+const assert=require('node:assert/strict'),Module=require('node:module');
+require('./verifier-loader.cjs');
 const original=Module._load;Module._load=function(name,parent,main){if(name==='@supabase/supabase-js')return{createClient:()=>{throw Error('No network in Sheets tests')}};return original.call(this,name,parent,main);};
 const {buildSheetsPreview,planCommittedMirror,MIRROR_TABS,StageMirrorAck}=require('../src/html-runtime/stage-sheets.ts');
 const user={id:'a',email:'a@example.test'},id='example_sheet_id_1234',tx=(id,amount,type='cash_added',extra={})=>({id,amount,type,category:'Other',notes:'',paymentMethod:type==='card_expense'?'Card':'Cash',date:'2026-12-01',createdAt:1,...extra});

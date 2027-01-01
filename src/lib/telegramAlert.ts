@@ -196,10 +196,14 @@ export const generateLowBalanceTelegramAlert = (
 };
 
 const PENDING_TELEGRAM_ALERTS_KEY = 'spenddesk_pending_telegram_alerts_v1';
+const alertScope = (email?: string | null) => email?.trim().toLowerCase() || '';
+const outboxKey = (scope: string) => `${PENDING_TELEGRAM_ALERTS_KEY}_${scope}`;
 
-export const getPendingTelegramAlerts = (): TelegramAlertPayload[] => {
+export const getPendingTelegramAlerts = (email?: string | null): TelegramAlertPayload[] => {
+  const scope = alertScope(email);
+  if (!scope) return [];
   try {
-    const raw = localStorage.getItem(PENDING_TELEGRAM_ALERTS_KEY);
+    const raw = localStorage.getItem(outboxKey(scope));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -207,97 +211,79 @@ export const getPendingTelegramAlerts = (): TelegramAlertPayload[] => {
   }
 };
 
-/** Add to the durable outbox. Safe to call often; ids deduplicate retries. */
-export const queueOfflineTelegramAlert = (payload: TelegramAlertPayload): void => {
+export const queueOfflineTelegramAlert = (payload: TelegramAlertPayload, email?: string | null): boolean => {
+  const scope = alertScope(email);
+  if (!scope) return false;
   try {
-    const current = getPendingTelegramAlerts();
+    const current = getPendingTelegramAlerts(scope);
     const id = payload.id || `tg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    if (current.some((a) => a.id === id)) return;
+    if (current.some(alert => alert.id === id)) return true;
     current.push({ ...payload, id, createdAt: payload.createdAt || Date.now() });
-    localStorage.setItem(PENDING_TELEGRAM_ALERTS_KEY, JSON.stringify(current));
-  } catch (e) {
-    console.warn('Failed to queue offline Telegram alert:', e);
+    localStorage.setItem(outboxKey(scope), JSON.stringify(current));
+    return true;
+  } catch (error) {
+    console.warn('Failed to queue offline Telegram alert:', error);
+    return false;
   }
 };
 
-/** Remove one alert from the outbox once it has actually been delivered. */
-const removeFromOutbox = (id?: string): void => {
+const removeFromOutbox = (scope: string, id?: string): void => {
   if (!id) return;
   try {
-    const remaining = getPendingTelegramAlerts().filter((a) => a.id !== id);
-    if (remaining.length === 0) {
-      localStorage.removeItem(PENDING_TELEGRAM_ALERTS_KEY);
-    } else {
-      localStorage.setItem(PENDING_TELEGRAM_ALERTS_KEY, JSON.stringify(remaining));
-    }
+    const remaining = getPendingTelegramAlerts(scope).filter(alert => alert.id !== id);
+    if (remaining.length) localStorage.setItem(outboxKey(scope), JSON.stringify(remaining));
+    else localStorage.removeItem(outboxKey(scope));
   } catch {}
 };
 
-// NOTE: an alert is NEVER cancelled because its transaction was deleted.
-// The alert announces that the record was made at save time; deleting the row
-// later must not silence it (delete pannalum alert poganum). The outbox is
-// fire-and-forget: once queued, every alert is delivered.
-
-// Serialises flushes. Two overlapping flushes (boot + the 'online' handler)
-// used to both read the same pending list and both send it, doubling alerts.
-let flushInFlight: Promise<number> | null = null;
-
-// The same guard, one level down: an alert that is being sent RIGHT NOW by
-// sendTelegramAlert sits in the outbox until the server confirms it, so a flush
-// starting in that window must skip it or the user gets the message twice.
+// A legacy unscoped outbox carries no verified owner. Leave its contents
+// untouched and never attribute them to the next session on the device.
+const flushes = new Map<string, Promise<number>>();
 const inFlightIds = new Set<string>();
 
-export const flushPendingTelegramAlerts = (): Promise<number> => {
-  if (flushInFlight) return flushInFlight;
-
-  flushInFlight = (async (): Promise<number> => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
-    const pending = getPendingTelegramAlerts();
-    if (pending.length === 0) return 0;
-
-    let sentCount = 0;
-    for (const alert of pending) {
-      const alertId = alert.id;
-      if (alertId && inFlightIds.has(alertId)) continue; // already being sent
-      if (alertId) inFlightIds.add(alertId);
-      try {
-        const { error } = await getSupabase().functions.invoke('telegram-alert', {
-          body: alert,
-        });
-        if (!error) {
-          sentCount++;
-          // Remove only the one that landed, so an alert queued WHILE this
-          // flush was running is never wiped without being sent.
-          removeFromOutbox(alert.id);
-        }
-      } catch {
-        // Leave it queued for the next flush.
-      } finally {
-        if (alertId) inFlightIds.delete(alertId);
-      }
-    }
-
-    return sentCount;
-  })().finally(() => {
-    flushInFlight = null;
+const deliverFor = async (scope: string, alert: TelegramAlertPayload) => {
+  const client = getSupabase();
+  const { data: { session } } = await client.auth.getSession();
+  if (!session || alertScope(session.user.email) !== scope) return null;
+  // Pin delivery to the verified session that owns this queue even if another
+  // sign-in changes the client's default headers while this request starts.
+  const { data, error } = await client.functions.invoke<{delivered?: boolean; suppressed?: boolean}>('telegram-alert', {
+    body: alert,
+    headers: { Authorization: `Bearer ${session.access_token}` },
   });
-
-  return flushInFlight;
+  if (error || (!data?.delivered && !data?.suppressed)) return null;
+  removeFromOutbox(scope, alert.id);
+  return { delivered: data.delivered === true, queued: false };
 };
 
-/**
- * Send an alert through the Supabase Edge Function.
- *
- * WRITE-AHEAD: the alert is persisted to the durable outbox BEFORE the network
- * call, and only removed once the server confirms delivery. The old order -
- * send first, queue only on failure - lost every alert whose tab was closed
- * while the request was in flight, because nothing had been written yet.
- * Closing the app right after saving a transaction is now safe: the next open
- * (or the next 'online' event) flushes whatever is still queued.
- */
+export const flushPendingTelegramAlerts = (email?: string | null): Promise<number> => {
+  const scope = alertScope(email);
+  if (!scope || (typeof navigator !== 'undefined' && !navigator.onLine)) return Promise.resolve(0);
+  const existing = flushes.get(scope);
+  if (existing) return existing;
+  const flush = (async () => {
+    let delivered = 0;
+    for (const alert of getPendingTelegramAlerts(scope)) {
+      const key = `${scope}:${alert.id}`;
+      if (inFlightIds.has(key)) continue;
+      inFlightIds.add(key);
+      try {
+        if ((await deliverFor(scope, alert))?.delivered) delivered++;
+      } finally {
+        inFlightIds.delete(key);
+      }
+    }
+    return delivered;
+  })().finally(() => { flushes.delete(scope); });
+  flushes.set(scope, flush);
+  return flush;
+};
+
 export const sendTelegramAlert = async (
-  payload: TelegramAlertPayload
+  payload: TelegramAlertPayload, email?: string | null,
 ): Promise<{ delivered: boolean; queued: boolean }> => {
+  const scope = alertScope(email);
+  if (!scope) return { delivered: false, queued: false };
   // chatId may be empty in the deep-link flow: the backend resolves the
   // authenticated user's own linked chat server-side (and enforces the
   // per-user alerts toggle there).
@@ -313,31 +299,17 @@ export const sendTelegramAlert = async (
     createdAt: payload.createdAt || Date.now(),
   };
 
-  // Persist first. This is the whole fix: from this instant the alert survives
-  // a closed tab, a killed process or a dead battery.
-  queueOfflineTelegramAlert(cleanPayload);
+  const queued = queueOfflineTelegramAlert(cleanPayload, scope);
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return { delivered: false, queued };
 
-  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
-  if (isOffline) {
-    return { delivered: false, queued: true };
-  }
-
-  // Claim the id for the duration of the call so a concurrent flush (the
-  // 'online' handler firing while this request is still in the air) skips it
-  // instead of delivering the same alert a second time.
-  inFlightIds.add(cleanPayload.id!);
+  const key = `${scope}:${cleanPayload.id}`;
+  if (inFlightIds.has(key)) return { delivered: false, queued };
+  inFlightIds.add(key);
   try {
-    const { error } = await getSupabase().functions.invoke('telegram-alert', {
-      body: cleanPayload,
-    });
-    if (error) {
-      return { delivered: false, queued: true };
-    }
-    removeFromOutbox(cleanPayload.id);
-    return { delivered: true, queued: false };
+    return await deliverFor(scope, cleanPayload) || { delivered: false, queued };
   } catch {
-    return { delivered: false, queued: true };
+    return { delivered: false, queued };
   } finally {
-    inFlightIds.delete(cleanPayload.id!);
+    inFlightIds.delete(key);
   }
 };

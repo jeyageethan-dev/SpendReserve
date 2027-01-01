@@ -3,7 +3,7 @@ import { getStoredSupabaseConfig, getSupabase } from './supabase';
 // The Drive functions are deployed for the production app. Keep an explicit
 // opt-out for staged builds, but do not silently disable the integration when
 // the production env var is omitted.
-export const isGoogleDriveBackupEnabled = () => import.meta.env.VITE_ENABLE_GOOGLE_DRIVE_BACKUP !== 'false';
+export const isGoogleDriveBackupEnabled = () => import.meta.env.VITE_ENABLE_GOOGLE_DRIVE_BACKUP === 'true';
 
 const invoke = async <T>(functionName: 'google-drive-backups' | 'google-drive-backup-oauth', action: string, payload: Record<string, unknown> = {}): Promise<T> => {
   if (!isGoogleDriveBackupEnabled()) throw new Error('Google Drive Backup is not enabled yet.');

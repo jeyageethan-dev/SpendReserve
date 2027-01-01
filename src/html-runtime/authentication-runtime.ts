@@ -1,6 +1,7 @@
 import { isAuthStage, isDraftStage, stageClient, stageUrl, enterStageShell, stageError, stageAuthRedirect } from './auth-stage';
 import { clearSignatureToast } from './signature-toast';
 import './authentication-runtime.css';
+import '../../reserve.css';
 import { readThemePreference, resolveTheme } from '../design-system/theme';
 import { showSharedToast } from './shared-native-ui';
 
@@ -228,14 +229,14 @@ function install() {
     const social = `<button type="button" class="google" data-a="google">${googleSvg} Continue with Google</button><div class="sep">or continue with email</div>`;
     let c = '';
     if (page === 'welcome') {
-      c = heading('Welcome to SpendDesk', 'Your personal finance workspace.') +
+      c = heading('Welcome to SpendReserve', 'Your personal finance workspace.') +
         '<button type="button" class="primary" data-a="signin">Log in</button>' +
         '<button type="button" class="secondary" data-a="signup">Create account</button>' +
         legalMarkup(false);
     } else if (page === 'signin') {
-      c = heading('Welcome back', 'Log in to your SpendDesk account.') +
+      c = heading('Welcome back', 'Log in to your SpendReserve account.') +
         `<form novalidate>${social}${fieldMarkup(page, 'email', 'email', 'Email address', 'mail')}${fieldMarkup(page, 'pass', 'password', 'Password', 'lock')}<div class="forgot"><button class="link" type="button" data-a="recover">Forgot password?</button></div><button class="primary" type="submit">Log in</button></form>` +
-        `<div class="switch">New to SpendDesk? <button type="button" class="link" data-a="signup">Create account</button></div>` +
+        `<div class="switch">New to SpendReserve? <button type="button" class="link" data-a="signup">Create account</button></div>` +
         legalMarkup(false);
     } else if (page === 'signup') {
       c = heading('Create your account', 'Start managing your finances.') +
@@ -252,7 +253,7 @@ function install() {
         legalMarkup(false);
     }
 
-    root.innerHTML = `<header>${page === 'welcome' ? '' : `<button type="button" class="iconbtn back" data-a="back" aria-label="Back">${icon('back', 18)}</button>`}<div class="brand"><span class="mark">${icon('wallet', 19)}</span>Spend Desk</div><div class="spacer"></div><button type="button" class="iconbtn" data-a="help" aria-label="Help">${icon('help', 18)}</button></header><main><section class="visual"><div class="ambient"></div>${pulse()}${art(page)}</section><section class="panel">${c}</section></main><dialog class="dialog" aria-label="Account help"><div class="dialoghead">Account help<button type="button" class="iconbtn" data-a="close" aria-label="Close">${icon('close')}</button></div><p>Find help with your SpendDesk account.</p>${[['recover', 'Reset your password', 'lock'], ['trouble', 'Trouble logging in?', 'help'], ['terms', 'Terms of Service', 'doc'], ['privacy', 'Privacy Policy', 'doc']].map(a => `<button type="button" class="helpitem" data-a="${a[0]}">${icon(a[2])}${a[1]}${icon('arrow', 14)}</button>`).join('')}</dialog>`;
+    root.innerHTML = `<header>${page === 'welcome' ? '' : `<button type="button" class="iconbtn back" data-a="back" aria-label="Back">${icon('back', 18)}</button>`}<div class="brand"><span class="sr-symbol"></span><span class="sr-name">SpendReserve</span></div><div class="spacer"></div><button type="button" class="iconbtn" data-a="help" aria-label="Help">${icon('help', 18)}</button></header><main><section class="visual"><div class="ambient"></div>${pulse()}${art(page)}</section><section class="panel">${c}</section></main><dialog class="dialog" aria-label="Account help"><div class="dialoghead">Account help<button type="button" class="iconbtn" data-a="close" aria-label="Close">${icon('close')}</button></div><p>Find help with your SpendDesk account.</p>${[['recover', 'Reset your password', 'lock'], ['trouble', 'Trouble logging in?', 'help'], ['terms', 'Terms of Service', 'doc'], ['privacy', 'Privacy Policy', 'doc']].map(a => `<button type="button" class="helpitem" data-a="${a[0]}">${icon(a[2])}${a[1]}${icon('arrow', 14)}</button>`).join('')}</dialog>`;
     updateGuide();
     if (initialNotice) setNotice(initialNotice);
   };
@@ -328,10 +329,10 @@ function install() {
       void Promise.resolve().then(() => stageClient().auth.signInWithOAuth({provider:'google',options:{redirectTo:stageAuthRedirect()}})).then(({error})=>{if(error) failed(error);}).catch(failed);
     } else if (a === 'terms') {
       if (dialog?.open) dialog.close();
-      location.href = new URL('./terms.html?from=authentication'+(live?'&stage=auth'+(isDraftStage()?'&draft=1':''):''),location.href).href;
+      location.href = new URL((location.pathname.startsWith('/SpendReserve/') ? '/SpendReserve/terms.html' : './terms.html')+'?from=authentication'+(live?'&stage=auth'+(isDraftStage()?'&draft=1':''):''),location.href).href;
     } else if (a === 'privacy') {
       if (dialog?.open) dialog.close();
-      location.href = new URL('./privacy.html?from=authentication'+(live?'&stage=auth'+(isDraftStage()?'&draft=1':''):''),location.href).href;
+      location.href = new URL((location.pathname.startsWith('/SpendReserve/') ? '/SpendReserve/privacy.html' : './privacy.html')+'?from=authentication'+(live?'&stage=auth'+(isDraftStage()?'&draft=1':''):''),location.href).href;
     } else if (a === 'signin' || a === 'signup' || a === 'recover' || a === 'reset') {
       if (dialog?.open) dialog.close();
       go(a);

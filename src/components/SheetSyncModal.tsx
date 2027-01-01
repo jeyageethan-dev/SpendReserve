@@ -42,6 +42,7 @@ interface SheetSyncModalProps {
   isSyncing: boolean;
   totalTransactionsCount?: number;
   totalLendCount?: number;
+  storageEmail?: string | null;
 }
 
 type SheetMenuTab = 'sync' | 'drive' | 'webhook';
@@ -59,6 +60,7 @@ export const SheetSyncModal: React.FC<SheetSyncModalProps> = ({
   isSyncing,
   totalTransactionsCount = 0,
   totalLendCount = 0,
+  storageEmail,
 }) => {
   const [activeTab, setActiveTab] = useState<SheetMenuTab>('sync');
   const [spreadsheets, setSpreadsheets] = useState<DriveSpreadsheetItem[]>([]);
@@ -66,10 +68,14 @@ export const SheetSyncModal: React.FC<SheetSyncModalProps> = ({
   const [loadingList, setLoadingList] = useState(false);
   const [newTitle, setNewTitle] = useState('SpendDesk - Cash & Card');
   const [isCreating, setIsCreating] = useState(false);
-  const [webhookInput, setWebhookInput] = useState(() => loadStoredWebhookUrl());
+  const [webhookInput, setWebhookInput] = useState(() => loadStoredWebhookUrl(storageEmail));
   const [copiedScript, setCopiedScript] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  useEffect(() => {
+    setWebhookInput(loadStoredWebhookUrl(storageEmail));
+  }, [storageEmail]);
 
   // Auto load Drive sheets when clicking on the 'drive' tab
   useEffect(() => {
@@ -142,7 +148,7 @@ export const SheetSyncModal: React.FC<SheetSyncModalProps> = ({
 
   const handleSaveWebhook = () => {
     const url = webhookInput.trim();
-    saveStoredWebhookUrl(url);
+    saveStoredWebhookUrl(url, storageEmail);
     setSuccessMsg(url ? 'Apps Script Webhook URL saved!' : 'Webhook URL cleared.');
   };
 

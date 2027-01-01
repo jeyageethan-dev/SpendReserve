@@ -31,9 +31,10 @@ export class SynchronizationController {
   private async performFlush(): Promise<void> {
     const state = this.store.getState();
     const workspace = state.workspace!;
+    const expected = this.workspace.getCloudBase();
     const snapshot: CloudWorkspace = {
       version: 1,
-      updatedAt: Date.now(),
+      updatedAt: Math.max(Date.now(), (expected?.updatedAt ?? 0) + 1),
       transactions: workspace.transactions,
       lendItems: workspace.lendItems,
       categories: workspace.categories,
@@ -48,7 +49,8 @@ export class SynchronizationController {
     };
     this.store.update((current) => ({ ...current, sync: { ...current.sync, phase: 'syncing', lastError: null } }));
     try {
-      await saveCloudWorkspace(snapshot);
+      await saveCloudWorkspace(snapshot, expected);
+      this.workspace.rememberCloudBase(snapshot);
       const scope = this.workspace.getScope();
       clearPendingSync(scope);
       // A Supabase acknowledgement does not acknowledge Google Sheets.
