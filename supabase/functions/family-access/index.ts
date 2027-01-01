@@ -117,6 +117,46 @@ Deno.serve(async (req) => {
       return json({ connection });
     }
 
+    if (action === 'projection') {
+      const targetOwnerId = typeof body.owner_id === 'string' ? body.owner_id : '';
+      if (!targetOwnerId) return json({ error: 'Owner id is required.' }, 400);
+
+      if (targetOwnerId !== user.id) {
+        const { data: connection, error: connectionError } = await admin.from('family_connections')
+          .select('id,owner_id,member_id,status,permissions')
+          .eq('owner_id', targetOwnerId).eq('member_id', user.id).eq('status', 'active')
+          .maybeSingle();
+        if (connectionError) throw connectionError;
+        if (!connection || connection.permissions?.read !== true) {
+          return json({ error: 'You do not have read access to this account.' }, 403);
+        }
+      }
+
+      const { data: row, error: workspaceError } = await admin.from('user_workspaces')
+        .select('workspace,updated_at').eq('user_id', targetOwnerId).maybeSingle();
+      if (workspaceError) throw workspaceError;
+      const workspace = row?.workspace && typeof row.workspace === 'object' ? row.workspace as Record<string, unknown> : {};
+      // Deliberately return only the financial projection. Integrations, tokens,
+      // alert destinations and other account-private metadata never cross this boundary.
+      return json({
+        owner_id: targetOwnerId,
+        updated_at: row?.updated_at || null,
+        workspace: {
+          version: workspace.version,
+          updatedAt: workspace.updatedAt,
+          transactions: Array.isArray(workspace.transactions) ? workspace.transactions : [],
+          lendItems: Array.isArray(workspace.lendItems) ? workspace.lendItems : [],
+          categories: Array.isArray(workspace.categories) ? workspace.categories : [],
+          budgetConfig: workspace.budgetConfig || null,
+          currency: workspace.currency || 'LKR',
+          dateFormat: workspace.dateFormat || 'DD/MM/YYYY',
+          profile: workspace.profile && typeof workspace.profile === 'object'
+            ? { name: (workspace.profile as Record<string, unknown>).name || '' }
+            : { name: '' },
+        },
+      });
+    }
+
     if (action === 'revoke') {
       const connectionId = typeof body.connection_id === 'string' ? body.connection_id : '';
       if (!connectionId) return json({ error: 'Connection id is required.' }, 400);
