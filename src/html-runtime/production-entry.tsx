@@ -45,6 +45,17 @@ async function start() {
     }).catch(() => {});
   }, { once: true });
 }
+  const isAuthReturn = here.searchParams.get('stage') === 'auth' ||
+    here.searchParams.has('code') || here.searchParams.has('error') ||
+    here.searchParams.has('error_code') || here.searchParams.has('type') ||
+    Boolean(here.hash);
+  // OAuth callbacks must be handled by the stage auth runtime before the
+  // application shell mounts. Otherwise the shell and PKCE exchange race and
+  // the page visibly flickers back to sign-in.
+  if (isAuthReturn) {
+    await mountApprovedWelcome();
+    return;
+  }
   if (import.meta.env.VITE_WORKSPACE_CANDIDATE !== 'true' || here.searchParams.get('workspace') === 'legacy') {
     await mountLegacy();
     return;
