@@ -2081,7 +2081,7 @@ export default function App() {
       isPushingToSheetRef.current = false;
       setIsSyncing(false);
     }
-  }, [activeSheet, accessToken, currentUserEmail, user?.email, buildCloudWorkspace]);
+  }, [activeSheet, accessToken, currentUserEmail, user?.email, buildCloudWorkspace, isFamilyReadOnly]);
 
   const sheetPushTimerRef = useRef<number | null>(null);
   const queueSheetPush = useCallback((snapshot?: { transactions: Transaction[]; lendItems: LendItem[] }) => {
