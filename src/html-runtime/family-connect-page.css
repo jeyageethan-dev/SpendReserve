@@ -142,9 +142,13 @@ html.dark .fc-theme, html.dark #native-shell .fc-profile-switch {
 .fc-detail p { margin-top: 8px; }
 .fc-toggles { display: grid; gap: 10px; padding-top: 12px; }
 .fc-toggles label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.fc-toggles input { appearance: none; width: 42px; height: 26px; margin: 0; border-radius: 999px; background: var(--fc-line); padding: 4px; display: flex; align-items: center; flex-shrink: 0; cursor: pointer; }
-.fc-toggles input:checked { background: var(--fc-primary); justify-content: flex-end; }
-.fc-toggles input::before { content: ""; display: block; border-radius: 50%; width: 18px; height: 18px; background: #fff; }
+.fc-toggle-control { position: relative; width: 42px; height: 26px; flex-shrink: 0; }
+.fc-toggle-control input { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; margin: 0; opacity: 0; cursor: pointer; }
+.fc-toggle-track { display: block; width: 100%; height: 100%; border-radius: 999px; background: var(--fc-line); pointer-events: none; }
+.fc-toggle-track::after { content: ""; position: absolute; top: 4px; inset-inline-start: 4px; border-radius: 50%; width: 18px; height: 18px; background: #fff; }
+.fc-toggle-control input:checked + .fc-toggle-track { background: var(--fc-primary); }
+.fc-toggle-control input:checked + .fc-toggle-track::after { inset-inline-start: 20px; }
+.fc-toggle-control input:disabled + .fc-toggle-track { opacity: .65; }
 .fc-status { background: var(--fc-card); }
 .fc-status > div:first-child strong { color: var(--fc-accent); }
 .fc-notifications article { display: grid; grid-template-columns: 42px 1fr; align-items: start; gap: 8px; padding-block: 12px; }

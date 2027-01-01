@@ -64,10 +64,10 @@ const toggles = [
 function PermissionToggles({ value, change, extended }: { value: FamilyPermissions; change: (next: FamilyPermissions) => void; extended?: boolean }) {
   const visible = extended ? [...toggles, ['lending', 'View lending and borrowing'] as const] : toggles;
   return <div className="fc-toggles">{visible.map(([key, label]) => (
-    <label key={key}>{label}<input type="checkbox" role="switch" checked={Boolean(value[key])} disabled={key !== 'read' && !value.read}
+    <label key={key}>{label}<span className="fc-toggle-control"><input type="checkbox" role="switch" checked={Boolean(value[key])} disabled={key !== 'read' && !value.read}
       onChange={event => change(key === 'read' && !event.target.checked
         ? { ...value, read: false, create: false, edit: false, delete: false, lending: false }
-        : { ...value, [key]: event.target.checked })} /></label>
+        : { ...value, [key]: event.target.checked })} /><span className="fc-toggle-track" aria-hidden="true" /></span></label>
   ))}</div>;
 }
 
