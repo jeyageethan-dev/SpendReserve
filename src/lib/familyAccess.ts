@@ -61,6 +61,7 @@ export const revokeFamilyConnection = (connectionId: string) =>
 export type FamilyProjection = {
   owner_id: string;
   updated_at: string | null;
+  permissions?: FamilyPermissions;
   workspace: {
     version?: number;
     updatedAt?: number;
@@ -76,6 +77,25 @@ export type FamilyProjection = {
 
 export const fetchFamilyProjection = (ownerId: string) =>
   invoke<FamilyProjection>({ action: 'projection', owner_id: ownerId });
+
+export type DelegatedTransactionOperation = 'create' | 'edit' | 'delete';
+
+export const performDelegatedTransaction = (
+  ownerId: string,
+  operation: DelegatedTransactionOperation,
+  expectedUpdatedAt: number,
+  requestId: string,
+  transaction?: Record<string, unknown>,
+  transactionId?: string,
+) => invoke<FamilyProjection & { duplicate?: boolean; operation: DelegatedTransactionOperation; transaction_id?: string | null }>({
+  action: 'delegated_transaction',
+  owner_id: ownerId,
+  operation,
+  expected_updated_at: expectedUpdatedAt,
+  request_id: requestId,
+  transaction,
+  transaction_id: transactionId,
+});
 
 export type FamilyConnectionRequest = {
   id: string;
