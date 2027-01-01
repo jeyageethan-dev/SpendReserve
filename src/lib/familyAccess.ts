@@ -13,6 +13,9 @@ export type FamilyPermissions = {
   edit: boolean;
   delete: boolean;
   manage_connections: boolean;
+  dashboard?: boolean;
+  notifications?: boolean;
+  combined_reporting?: boolean;
 };
 
 export type FamilyConnection = {
@@ -134,3 +137,17 @@ export const decideFamilyConnectionRequest = (
   request_id: requestId,
   decision,
 });
+
+export type FamilyOverviewMember = {
+  owner_id: string;
+  connection_id: string;
+  display_name: string | null;
+  currency: string;
+  today_spending?: number;
+  month_spending?: number;
+  last_activity?: string | null;
+  alert?: { kind: string; title: string; detail: string } | null;
+};
+
+export const fetchFamilyOverview = () =>
+  invoke<{ members: FamilyOverviewMember[]; coverage: { included: number; available: number } }>({ action: 'overview' });
