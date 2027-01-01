@@ -456,18 +456,9 @@ export default function App() {
   const [sheetSetupPhase, setSheetSetupPhase] = useState<SheetSetupPhase | null>(null);
   const [sheetSetupMessage, setSheetSetupMessage] = useState<string | undefined>(undefined);
 
-  // Branded splash — EVERY load and every refresh, then gone again. It used to
-  // be gated by a sessionStorage flag, so only the first visit of a tab ever
-  // saw it; a reload dropped straight into the dashboard with no beat.
-  const [splashVisible, setSplashVisible] = useState<boolean>(true);
-
-  useEffect(() => {
-    if (!splashVisible) return;
-    const timer = window.setTimeout(() => {
-      setSplashVisible(false);
-    }, 1900);
-    return () => window.clearTimeout(timer);
-  }, [splashVisible]);
+  // The application shell is rendered directly. A timed full-screen splash
+  // caused visible black/white flashes during auth and account transitions.
+  const splashVisible = false;
 
   // Status & Syncing
   const [isSyncing, setIsSyncing] = useState(false);
