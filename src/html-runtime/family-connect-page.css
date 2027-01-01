@@ -40,14 +40,13 @@ html.dark .fc-theme, html.dark #native-shell .fc-profile-switch {
   height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 82px 16px calc(110px + env(safe-area-inset-bottom, 0px));
-}
-@media (min-width: 900px) {
-  .fc-workspace { padding: 28px 24px 32px 254px; }
+  padding: 82px 0 calc(110px + env(safe-area-inset-bottom, 0px));
 }
 .fc-page {
   color: var(--fc-text);
-  max-width: 768px;
+  box-sizing: border-box;
+  max-width: var(--ns-page-cap, 1220px);
+  padding-inline: var(--ns-page-gutter, 20px);
   margin-inline: auto;
   display: grid;
   gap: 16px;
@@ -119,9 +118,9 @@ html.dark .fc-theme, html.dark #native-shell .fc-profile-switch {
 .fc-how-row p { margin-top: 4px; }
 .fc-privacy { display: flex; align-items: center; gap: 8px; }
 .fc-privacy svg { width: 15px; height: 15px; }
-.fc-dialog { padding: 16px; margin: auto; width: min(768px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: auto; color: var(--fc-text); background: var(--fc-page); border: 1px solid var(--fc-line); border-radius: 16px; font: inherit; }
+.fc-dialog { box-sizing: border-box; position: fixed; inset: 0; padding: 16px; margin: auto; width: min(520px, calc(100% - 32px)); height: fit-content; max-height: calc(100dvh - 32px); overflow: auto; color: var(--fc-text); background: var(--fc-page); border: 1px solid var(--fc-line); border-radius: 16px; font: inherit; }
 .fc-dialog::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(6px); }
-.fc-dialog[open], .fc-connect-form, .fc-connect-options { display: grid; gap: 16px; }
+.fc-dialog[open], .fc-connect-form, .fc-connect-options { display: grid; align-content: start; gap: 16px; }
 .fc-dialog fieldset { border: 0; min-width: 0; padding: 0; }
 .fc-choice { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; position: relative; }
 .fc-choice > svg, .fc-choice-mark { color: var(--fc-accent); }
@@ -204,9 +203,10 @@ html.fc-shared[data-fc-edit="no"] #ns-route-host :is([data-sd5-sheet-edit], #ns-
 html.fc-shared[data-fc-delete="no"] #ns-route-host :is([data-sd5-sheet-delete],#ns-records [data-singledelete]),
 html.fc-shared #ns-route-host :is([data-sd5-bulk-delete],#ns-records [data-bulkdelete]),
 html.fc-shared #ns-route-host [data-dialog="Budget"],
-html.fc-shared[data-fc-lending="no"] #native-shell [data-page="Lend & Borrow"] { visibility: hidden !important; }
+html.fc-shared:has(#ns-lending.is-active) #native-shell [data-pop="add"],
+html.fc-shared #ns-lending :is([data-act="choose"],[data-act="confirm"],[data-act="settle"],[data-create-person],[data-sd-lend-edit],[data-sd-lend-delete],[data-sd-lend-selection],.sd-saved-person-delete,.sd-salary-repayment,.sd-repay-remaining,[data-sd-b2-action]) { display: none !important; }
 @media (min-width: 900px) {
-  .fc-workspace { padding-top: 72px; padding-left: 244px; }
+  .fc-workspace { padding: 72px 0 32px 220px; scrollbar-gutter: stable both-edges; }
 }
 #native-shell > .sd-native-header-pop:has([data-sd-account="family"]) {
   width: 280px !important;
@@ -224,3 +224,29 @@ html.fc-shared[data-fc-lending="no"] #native-shell [data-page="Lend & Borrow"] {
 .fc-history-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 9px; }
 #ns-settings .fc-history-actions button { border-radius: 999px; padding: 7px 12px; border: 1px solid var(--fc-line); background: transparent; color: var(--fc-text); }
 #ns-settings .fc-history-actions button:first-child { background: var(--fc-primary); color: var(--fc-primary-text); border-color: var(--fc-primary); }
+
+
+.fc-split { display: grid; gap: 16px; align-items: start; }
+.fc-member-list { display: grid; gap: 6px; }
+.fc-member-list .fc-heading { margin-bottom: 6px; }
+.fc-member-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 10px; border: 1px solid transparent; border-radius: 10px; background: transparent; padding: 10px; text-align: start; }
+.fc-member-row:hover, .fc-member-row[aria-pressed="true"] { background: var(--fc-selected); border-color: var(--fc-line); }
+.fc-member-row small { display: block; margin-top: 2px; }
+.fc-permission-panel { display: grid; gap: 12px; min-width: 0; }
+.fc-permission-panel .fc-personal { flex-wrap: wrap; }
+.fc-permission-list { margin: 9px 0 0; }
+.fc-permission-list > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; }
+.fc-permission-list > div + div { border-top: 1px solid var(--fc-line); }
+.fc-permission-list dd { margin: 0; white-space: nowrap; }
+.fc-permission-denied { color: var(--fc-muted); font-size: 13px; }
+.fc-permission-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+#native-shell .fc-profile-switch { border: 1px solid var(--fc-line); border-radius: 11px; padding: 8px; background: var(--fc-card); }
+#native-shell .fc-profile-switch button { padding: 6px; border: 1px solid transparent; border-radius: 8px; }
+#native-shell .fc-profile-switch .fc-switch-current { border-color: var(--fc-line); background: var(--fc-selected); }
+.fc-switch-check { font-size: 11px; white-space: nowrap; }
+@media(min-width:900px) {
+  .fc-split { grid-template-columns: minmax(240px, 1fr) minmax(0, 1.65fr); }
+}
+@media(max-width:899px) {
+  .fc-split:not(.fc-split-member) .fc-permission-panel, .fc-split-member .fc-member-list { display: none; }
+}

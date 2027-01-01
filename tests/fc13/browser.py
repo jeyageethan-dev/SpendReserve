@@ -96,7 +96,9 @@ def capture(page, name):
 
 
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get('FC12_CHROMIUM_EXECUTABLE'))
+    use_webkit = os.environ.get('FC13_BROWSER') == 'webkit'
+    browser = playwright.webkit.launch() if use_webkit else playwright.chromium.launch(
+        headless=True, executable_path=os.environ.get('FC12_CHROMIUM_EXECUTABLE'))
     create_onboarding_fixture()
     context, page = page_for(browser, 'onboarding', 390, 900, 'light')
     page.goto(app + '?route=family-connect', wait_until='networkidle')
@@ -141,6 +143,7 @@ with sync_playwright() as playwright:
     dialog = page.get_by_role('dialog', name='Connect account')
     expect(dialog.get_by_role('button', name='Continue request')).to_be_disabled()
     expect(dialog.get_by_role('radio', name='Access another account')).to_be_checked()
+    assert dialog.bounding_box()['height'] < 650, 'Oversized Connect dialog'
     capture(page, 'desktop-connect')
     dialog.get_by_role('radio', name='Share my account').check()
     dialog.get_by_role('textbox').fill(fixture['owner']['user']['email'])
@@ -154,6 +157,12 @@ with sync_playwright() as playwright:
     expect(page.locator('#ns-dashboard').get_by_text('FC12 owner cash', exact=True)).to_be_visible()
     expect(page.locator('#ns-dashboard').get_by_text('FC12 member cash', exact=True)).to_have_count(0)
     expect(page.locator('.fc-shared-indicator')).to_contain_text('Shared account')
+    lending = page.locator('#native-shell [data-page="Lend & Borrow"]:visible').first
+    expect(lending).to_be_visible()
+    lending.click()
+    expect(page.locator('.sd109-toast-message')).to_have_text('Access denied')
+    expect(page.locator('#ns-lending')).to_be_hidden()
+    page.get_by_role('button', name='Dismiss notification').click()
     page.locator('#ns-dashboard button[data-dialog="Expense"]:visible').first.click()
     page.locator('#ns-dashboard #sd5amount').fill('17.50')
     expense_note = 'FC13 expense ' + uuid4().hex[:8]
@@ -166,7 +175,7 @@ with sync_playwright() as playwright:
     expect(page.locator('#ns-dashboard').get_by_text(expense_note, exact=True)).to_be_visible()
     page.locator('#native-shell [data-page="Transactions"]:visible').first.click()
     expect(page.locator('#ns-records')).to_be_visible()
-    expect(page.locator('#ns-records').get_by_text('FC12 owner cash', exact=True)).to_be_visible()
+    expect(page.locator('#ns-records').get_by_role('button', name=expense_note, exact=False)).to_be_visible()
     page.locator('#native-shell [data-page="Analytics"]:visible').first.click()
     expect(page.locator('#ns-analytics')).to_be_visible()
     page.get_by_role('button', name='Return to personal').click()
@@ -190,7 +199,7 @@ with sync_playwright() as playwright:
     context, page = page_for(browser, 'owner', 1400, 1040, 'light')
     page.goto(app + '?route=family-connect', wait_until='networkidle')
     page.get_by_role('button', name='Manage FC12 member', exact=True).first.click()
-    expect(page.get_by_role('heading', name='Account access')).to_be_visible()
+    expect(page.get_by_role('heading', name='FC12 member · Account access', exact=True)).to_be_visible()
     read_access = page.get_by_role('switch', name='View financial records')
     expect(read_access).to_be_checked()
     expect(read_access.locator('+ .fc-toggle-track')).to_have_css('background-color', 'rgb(50, 107, 86)')
@@ -202,7 +211,43 @@ with sync_playwright() as playwright:
     page.get_by_role('switch', name='Edit transactions').uncheck()
     page.get_by_role('switch', name='Delete transactions').uncheck()
     expect(page.get_by_role('button', name='Save permissions')).to_be_visible()
+    lending_access = page.get_by_role('switch', name='View lending and borrowing')
+    expect(lending_access).to_be_visible()
+    lending_access.check()
+    page.get_by_role('button', name='Save permissions').click()
+    expect(page.locator('.sd109-toast-message')).to_have_text('Permissions saved.')
     capture(page, 'desktop-member-access')
     context.close()
     print('PASS owner member details and permission toggles')
+    owner_id = fixture['owner']['user']['id']
+    member_id = fixture['member']['user']['id']
+    connection = next(row for row in api_request('owner', 'directory')['connections']
+                      if row['owner_id'] == owner_id and row['member_id'] == member_id and row['status'] == 'active')
+    owner_headers = {'apikey': anon, 'Authorization': 'Bearer ' + fixture['owner']['access_token'], 'Content-Type': 'application/json'}
+    with urlopen(Request(local + '/rest/v1/user_workspaces?select=workspace&user_id=eq.' + owner_id,
+                         headers=owner_headers), timeout=5) as response:
+        original = json.load(response)[0]['workspace']
+    loan_name = 'Shared loan ' + uuid4().hex[:8]
+    item = {'id': str(uuid4()), 'type': 'lent', 'personName': loan_name, 'amount': 45,
+            'thingsOrReason': 'Synthetic lending entry', 'status': 'pending',
+            'date': original['transactions'][0]['date'], 'createdAt': original['updatedAt'] + 1}
+    updated = {**original, 'updatedAt': original['updatedAt'] + 1, 'lendItems': [item]}
+    with urlopen(Request(local + '/rest/v1/rpc/spenddesk_compare_save_v203',
+                         data=json.dumps({'p_user_id': owner_id, 'p_expected': original, 'p_next': updated}).encode(),
+                         headers=owner_headers), timeout=5) as response:
+        assert json.load(response) == 'saved'
+    assert api_request('member', 'projection', owner_id=owner_id, scope='native')['workspace']['lendItems'] == []
+    api_request('owner', 'update_permissions', connection_id=connection['id'], permissions={**view, 'lending': True})
+    context, page = page_for(browser, 'member', 1400, 1040, 'light')
+    page.goto(app + '?route=family-connect', wait_until='networkidle')
+    page.locator('#ns-family-connect').get_by_role('button', name='Switch account').click()
+    expect(page.locator('#ns-dashboard button[data-dialog="Expense"]').first).to_be_hidden()
+    page.locator('#native-shell [data-page="Lend & Borrow"]:visible').first.click()
+    expect(page.locator('#ns-lending')).to_be_visible()
+    expect(page.locator('#ns-lending').get_by_text(loan_name, exact=True).first).to_be_visible()
+    expect(page.locator('#ns-lending button[data-act="choose"]').first).to_be_hidden()
+    assert not page.locator('.sd109-toast-message').filter(has_text='Access denied').count()
+    capture(page, 'desktop-shared-lending')
+    context.close()
+    print('PASS explicit lending permission opens the shared read-only route')
     browser.close()

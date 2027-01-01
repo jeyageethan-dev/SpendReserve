@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, Check, CheckCircle2, ChevronRight, Ellipsis, Eye,
+  ArrowLeft, ArrowLeftRight, ArrowRight, Check, CheckCircle2, ChevronRight, Eye,
   History, Inbox, LockKeyhole, LogIn, Mail, Plus, Send, ShieldCheck, SlidersHorizontal, UserPlus, Users, X,
 } from 'lucide-react';
 import {
-  getFamilyDirectory, respondToFamilyRequest, revokeFamilyConnection, saveFamilyPermissions, sendFamilyRequest,
+  FamilyAccessError, getFamilyDirectory, respondToFamilyRequest, revokeFamilyConnection, saveFamilyPermissions, sendFamilyRequest,
   type FamilyConnection, type FamilyDirection, type FamilyDirectory, type FamilyPermissions, type FamilyRequest,
 } from '../lib/familyAccess';
 import { permissionSummary, requestSender, viewAndManage, viewOnly } from './family-permissions';
+import { clearSignatureToast, showSignatureToast } from './signature-toast';
 import { confirmStageAction } from './stage-confirmation';
 import './family-connect-page.css';
 
@@ -59,11 +60,11 @@ function Modal({ title, children, close }: { title: string; children: ReactNode;
 const toggles = [
   ['read', 'View financial records'], ['create', 'Add transactions'],
   ['edit', 'Edit transactions'], ['delete', 'Delete transactions'],
+  ['lending', 'View lending and borrowing'],
 ] as const;
 
-function PermissionToggles({ value, change, extended }: { value: FamilyPermissions; change: (next: FamilyPermissions) => void; extended?: boolean }) {
-  const visible = extended ? [...toggles, ['lending', 'View lending and borrowing'] as const] : toggles;
-  return <div className="fc-toggles">{visible.map(([key, label]) => (
+function PermissionToggles({ value, change }: { value: FamilyPermissions; change: (next: FamilyPermissions) => void }) {
+  return <div className="fc-toggles">{toggles.map(([key, label]) => (
     <label key={key}>{label}<span className="fc-toggle-control"><input type="checkbox" role="switch" checked={Boolean(value[key])} disabled={key !== 'read' && !value.read}
       onChange={event => change(key === 'read' && !event.target.checked
         ? { ...value, read: false, create: false, edit: false, delete: false, lending: false }
@@ -92,7 +93,7 @@ function PermissionPresets({ value, change, preset, onPreset }: {
         </label>
       ))}
     </div>
-    {preset === 'custom' && <PermissionToggles value={value} change={change} extended />}
+    {preset === 'custom' && <PermissionToggles value={value} change={change} />}
   </fieldset>;
 }
 
@@ -125,7 +126,7 @@ function FamilyPage({ options, entry, updateDirectory }: {
   const [directory, setDirectory] = useState<FamilyDirectory>();
   const [screen, setScreen] = useState<'overview' | 'incoming' | 'sent' | 'activity' | 'member'>(entry.tab);
   const [memberId, setMemberId] = useState('');
-  const [editing, setEditing] = useState<FamilyPermissions>(viewOnly);
+  const [editing, setEditing] = useState<FamilyPermissions>();
   const [dialog, setDialog] = useState<'connect' | FamilyRequest | null>(null);
   const [direction, setDirection] = useState<FamilyDirection>('access');
   const [email, setEmail] = useState('');
@@ -134,7 +135,6 @@ function FamilyPage({ options, entry, updateDirectory }: {
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const sequence = useRef(0);
   const inFlight = useRef(false);
   const openedRequest = useRef<string | undefined>(undefined);
@@ -152,7 +152,6 @@ function FamilyPage({ options, entry, updateDirectory }: {
     if (!entry.visible) { openedRequest.current = undefined; sequence.current++; setDialog(null); return; }
     setScreen(entry.tab);
     setError('');
-    setNotice('');
     void refresh().catch(() => setError('Could not load Family Connect. Try again.'));
 
     return () => { sequence.current++; };
@@ -166,17 +165,23 @@ function FamilyPage({ options, entry, updateDirectory }: {
     inFlight.current = true;
     setBusy(true);
     setError('');
-    setNotice('');
     try {
       await operation();
       if (close) setDialog(null);
       if (success) {
-        setNotice(success);
+        if (main.current && entry.visible) {
+          clearSignatureToast();
+          showSignatureToast(main.current, success, true, 'success');
+        }
         window.dispatchEvent(new Event('spendreserve:notifications-changed'));
         await refresh().catch(() => setError('Change saved. Refresh to update this view.'));
       }
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Something went wrong. Try again.');
+      const denied = problem instanceof FamilyAccessError && problem.status === 403;
+      const message = denied ? 'Access denied' : problem instanceof Error ? problem.message : 'Something went wrong. Try again.';
+      if (denied) setDialog(null);
+      if (dialog && !denied) setError(message);
+      else if (main.current) showSignatureToast(main.current, message, false, denied ? 'warning' : 'error');
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -187,7 +192,7 @@ function FamilyPage({ options, entry, updateDirectory }: {
     setEmail(''); setDirection('access'); setPermissions(viewOnly); setPreset('view'); setReview(false); setError(''); setDialog('connect');
   };
   const close = () => { if (!busy) { setDialog(null); setError(''); } };
-  const changeScreen = (next: typeof screen) => { setError(''); setNotice(''); setScreen(next); };
+  const changeScreen = (next: typeof screen) => { setError(''); setScreen(next); };
   const goBack = () => screen === 'overview' ? options.back() : changeScreen('overview');
   const select = (member: FamilyMember) => run(() => options.switchAccount(member));
   const members = directory ? familyMembers(directory, options.actorId) : [];
@@ -204,7 +209,8 @@ function FamilyPage({ options, entry, updateDirectory }: {
   }, [entry.visible, entry.requestId, directory]);
   const sent = receipts.filter(request => request.status === 'pending');
   const legacySent = pending.filter(request => requestSender(request) === options.actorId);
-  const member = members.find(candidate => candidate.id === memberId);
+  const member = members.find(candidate => candidate.id === memberId) ?? members[0];
+  const draftPermissions = editing ?? member?.theirs?.permissions ?? viewOnly;
   const actorName = options.actorName || 'Personal account';
   const title = screen === 'member' ? 'Account access' : screen === 'incoming' ? 'Notifications' : screen === 'sent' ? 'Sent requests' : screen === 'activity' ? 'Connection activity' : 'Family Connect';
   const firstVisit = directory && screen === 'overview' && !directory.connections.length && !directory.requests.length && !receipts.length;
@@ -231,7 +237,7 @@ function FamilyPage({ options, entry, updateDirectory }: {
         </header>
       )}
       {!dialog && error && <div className="fc-feedback" role="alert">{error}{!directory && <button type="button" onClick={() => run(refresh)}>Retry</button>}</div>}
-      {notice && <p className="fc-feedback" role="status">{notice}</p>}
+
       {!directory && !error && <p className="fc-feedback" role="status">Loading Family Connect…</p>}
       {directory && screen === 'overview' && !firstVisit && <>
         <section className="fc-card fc-personal">
@@ -243,26 +249,6 @@ function FamilyPage({ options, entry, updateDirectory }: {
           <span className="fc-icon-tile"><Inbox /></span><span><strong>Connection request</strong><small>Awaiting your approval</small></span>
           <span className="fc-count">{incoming.length}</span><ChevronRight />
         </button>}
-        <div className="fc-heading"><h2>Connected accounts</h2><span>{members.length} {members.length === 1 ? 'member' : 'members'}</span></div>
-        {members.length === 0 && <p className="fc-card fc-empty">No connected accounts yet.</p>}
-        {members.map((connected, index) => <article key={connected.id} className="fc-card fc-member">
-          <header><Avatar name={connected.name} index={index % 2 + 1} /><h3>{connected.name}</h3>
-            <button className="fc-icon" type="button" aria-label={'Manage ' + connected.name} onClick={() => {
-              setMemberId(connected.id); setEditing(connected.theirs?.permissions ?? viewOnly); changeScreen('member');
-            }}><Ellipsis /></button>
-          </header>
-          <div className="fc-inset">
-            <div><span>Your access</span><strong>{permissionSummary(connected.mine?.permissions)}</strong></div>
-            <div><span>Their access</span><strong>{permissionSummary(connected.theirs?.permissions)}</strong></div>
-          </div>
-          {connected.mine?.permissions.read && <button type="button" className="fc-button fc-outline" disabled={busy || options.selected() === connected.id} onClick={() => select(connected)}>
-            {options.selected() === connected.id ? 'Active account' : 'Switch account'}{options.selected() === connected.id ? <Check /> : <ArrowRight />}
-          </button>}
-        </article>)}
-        <div className="fc-card fc-manage">
-          <button type="button" onClick={() => changeScreen('sent')}><Send />Sent requests<span>{sent.length + legacySent.length > 0 ? `${sent.length + legacySent.length} pending` : ''}</span><ChevronRight /></button>
-          <button type="button" onClick={() => changeScreen('activity')}><History />Connection activity<span /><ChevronRight /></button>
-        </div>
       </>}
       {directory && screen === 'incoming' && <section className="fc-card fc-notifications" aria-label="Family Connect requests">
         {incoming.length === 0 && <p className="fc-empty">No requests awaiting approval.</p>}
@@ -294,23 +280,59 @@ function FamilyPage({ options, entry, updateDirectory }: {
         {screen === 'sent' && sent.length + legacySent.length === 0 && <p className="fc-empty">No pending sent requests.</p>}
         {screen === 'activity' && !directory.requests.length && !receipts.length && directory.connections.every(connection => connection.status === 'active') && <p className="fc-empty">No recent connection activity.</p>}
       </section>}
-      {screen === 'member' && member && <>
-        <section className="fc-card fc-member-profile"><Avatar name={member.name} large /><h2>{member.name}</h2><span className="fc-chip">Connected</span></section>
-        {member.theirs && <section className="fc-card fc-detail"><h2>Their access to my account</h2><PermissionToggles value={editing} change={setEditing} extended={editing.lending} /></section>}
-        {member.mine && <section className="fc-card fc-detail"><h2>My access to their account</h2><p>{permissionSummary(member.mine.permissions)}</p></section>}
-        <div className="fc-card fc-inset fc-status"><div><span>Connection status</span><strong>Active</strong></div><div><span>Account ownership</span><strong>Personal</strong></div></div>
-        {member.theirs && <button className="fc-button fc-solid" disabled={busy} onClick={() => { void (async () => {
-          if (editing.delete && !member.theirs!.permissions.delete &&
-            !await confirmStageAction({ title: 'Allow transaction deletion?', message: `${member.name} will be able to delete permitted transactions in your account.`, confirmLabel: 'Allow deletion', destructive: true })) return;
-          run(() => saveFamilyPermissions(member.theirs!.id, editing), 'Permissions saved.');
-        })(); }}>Save permissions</button>}
-        {member.theirs && <button className="fc-button fc-danger fc-round" disabled={busy} onClick={() => {
-          void (async () => {
-            if (!await confirmStageAction({ title: 'Disconnect account?', message: `${member.name} will lose access to your account.`, confirmLabel: 'Disconnect', destructive: true })) return;
-            run(async () => { await revokeFamilyConnection(member.theirs!.id); setScreen('overview'); }, 'Account disconnected.');
-          })();
-        }}>Disconnect account</button>}
-      </>}
+      {(screen === 'overview' && directory && !firstVisit || screen === 'member') && <div className={`fc-split${screen === 'member' ? ' fc-split-member' : ''}`}>
+        <section className="fc-card fc-member-list">
+          <div className="fc-heading"><h2>Connected accounts</h2><span>{members.length} {members.length === 1 ? 'member' : 'members'}</span></div>
+          {members.length === 0 && <p className="fc-empty">No connected accounts yet.</p>}
+          {members.map((connected, index) => <button type="button" key={connected.id} className="fc-member-row" aria-label={'Manage ' + connected.name}
+            aria-pressed={member?.id === connected.id} onClick={() => {
+              setMemberId(connected.id); setEditing(undefined);
+              if (!matchMedia('(min-width: 900px)').matches) changeScreen('member');
+            }}>
+            <Avatar name={connected.name} index={index % 2 + 1} />
+            <span><strong>{connected.name}</strong><small>{permissionSummary(connected.mine?.permissions)}</small></span>
+            {options.selected() === connected.id ? <span className="fc-chip">Active</span> : <ChevronRight />}
+          </button>)}
+        </section>
+        {member && <div className="fc-permission-panel">
+          <header className="fc-card fc-personal"><Avatar name={member.name} />
+            <div><h2>{member.name} · Account access</h2><p>Connected account</p></div>
+            {member.mine?.permissions.read && (options.selected() === member.id
+              ? <span className="fc-chip">Active account</span>
+              : <button type="button" className="fc-button fc-outline" disabled={busy} onClick={() => select(member)}>Switch account <ArrowRight /></button>)}
+          </header>
+          <section className="fc-card fc-detail"><h2>My access to their account</h2>
+            <dl className="fc-permission-list">{toggles.map(([key, label]) => {
+              const allowed = Boolean(member.mine?.permissions.read && member.mine.permissions[key]);
+              return <div key={key}><dt>{label}</dt><dd className={allowed ? 'fc-chip' : 'fc-permission-denied'}>{allowed ? 'Allowed' : 'Not granted'}</dd></div>;
+            })}</dl>
+          </section>
+          <section className="fc-card fc-detail"><h2>Their access to my account</h2>
+            {member.theirs ? <>
+              <PermissionToggles value={draftPermissions} change={setEditing} />
+              <footer className="fc-permission-actions">
+                <button className="fc-button fc-danger" disabled={busy} onClick={() => {
+                  void (async () => {
+                    if (!await confirmStageAction({ title: 'Disconnect account?', message: `${member.name} will lose access to your account.`, confirmLabel: 'Disconnect', destructive: true })) return;
+                    run(async () => { await revokeFamilyConnection(member.theirs!.id); setEditing(undefined); setScreen('overview'); }, 'Account disconnected.');
+                  })();
+                }}>Disconnect account</button>
+                <button className="fc-button fc-primary" disabled={busy} onClick={() => { void (async () => {
+                  if (draftPermissions.delete && !member.theirs!.permissions.delete &&
+                    !await confirmStageAction({ title: 'Allow transaction deletion?', message: `${member.name} will be able to delete permitted transactions in your account.`, confirmLabel: 'Allow deletion', destructive: true })) return;
+                  run(async () => {
+                    await saveFamilyPermissions(member.theirs!.id, draftPermissions);
+                  }, 'Permissions saved.');
+                })(); }}>Save permissions</button>
+              </footer>
+            </> : <p>No access granted.</p>}
+          </section>
+        </div>}
+      </div>}
+      {directory && screen === 'overview' && !firstVisit && <div className="fc-card fc-manage">
+          <button type="button" onClick={() => changeScreen('sent')}><Send />Sent requests<span>{sent.length + legacySent.length > 0 ? `${sent.length + legacySent.length} pending` : ''}</span><ChevronRight /></button>
+          <button type="button" onClick={() => changeScreen('activity')}><History />Connection activity<span /><ChevronRight /></button>
+        </div>}
       {dialog === 'connect' && <Modal title="Connect account" close={close}>
         <form className="fc-connect-form" onSubmit={onConnect}>
           {review ? <PermissionPresets value={permissions} change={setPermissions} preset={preset} onPreset={setPreset} /> : <>

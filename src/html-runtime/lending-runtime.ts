@@ -356,10 +356,18 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   installSharedNativePrecision(root);
   setViewport(); setTheme(); sync();
 
+  const sharedReadOnly = () => Boolean(options.persistentShell && document.documentElement.classList.contains('fc-shared'));
+  const mutationControls = '[data-act="choose"],[data-act="confirm"],[data-act="settle"],[data-form],[data-create-person],[data-sd-lend-edit],[data-sd-lend-delete],[data-sd-lend-selection],.sd-saved-person-delete,[data-sd-b2-action]';
+
   document.addEventListener('click', event => {
     const target = event.target as HTMLElement;
     if (!root.contains(target)) {
       if (!target.closest('#native-shell')) closeHeaderPopover();
+      return;
+    }
+    if (sharedReadOnly() && target.closest(mutationControls)) {
+      stop(event);
+      notify('Access denied', false);
       return;
     }
     // Let the immutable L7 handler switch its preview device/theme first,
@@ -496,9 +504,10 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   }, { capture: true, signal: abort.signal });
 
   let pressX=0,pressY=0;
-  root.addEventListener('contextmenu',event=>{if('pointerType' in event&&(event as PointerEvent).pointerType==='touch'){event.preventDefault();return;}const row=(event.target as HTMLElement).closest<HTMLElement>('.entry[data-record]');if(!row)return;stop(event);selectionMode=true;suppressSelectionClick=false;toggleSelection(Number(row.dataset.record));},{capture:true,signal:abort.signal});
+  root.addEventListener('contextmenu',event=>{if(sharedReadOnly())return;if('pointerType' in event&&(event as PointerEvent).pointerType==='touch'){event.preventDefault();return;}const row=(event.target as HTMLElement).closest<HTMLElement>('.entry[data-record]');if(!row)return;stop(event);selectionMode=true;suppressSelectionClick=false;toggleSelection(Number(row.dataset.record));},{capture:true,signal:abort.signal});
   document.addEventListener('pointermove',event=>{if(Math.hypot(event.clientX-pressX,event.clientY-pressY)>10)window.clearTimeout(selectionPressTimer);},{capture:true,signal:abort.signal});
   document.addEventListener('pointerdown', event => {
+    if (sharedReadOnly()) return;
     const groupSummary = (event.target as HTMLElement).closest<HTMLElement>('.sd-person-group > summary');
     if(groupSummary)suppressSelectionClick=false;
     if (groupSummary && root.contains(groupSummary) && event.button === 0 && event.pointerType !== 'mouse') {
@@ -530,6 +539,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     const form = event.target as HTMLFormElement;
     if (!root.contains(form) || form.id !== 'f6form') return;
     stop(event);
+    if (sharedReadOnly()) { notify('Access denied', false); return; }
     const fields = new FormData(form);
     const selectedKind = root.querySelector<HTMLInputElement>('.sheet form input[name="amount"]')?.closest('form')?.closest('.sheet')?.querySelector('.sheethead h3')?.textContent;
     const type = selectedKind?.includes('Borrow') ? 'borrowed' : 'lent';
@@ -553,7 +563,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   document.addEventListener('keydown', event => {
     if (options.persistentShell && !root.closest('.ns-route.is-active')) return;
     if (event.key === 'Escape' && selectionMode && !root.querySelector('.sheet,.sd-native-confirm,.sd-records-calendar-layer,.sd-b2-add-layer.open')) {stop(event);exitSelection();return;}
-    if (((event.key === 'Enter' && event.shiftKey)||event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')) && (event.target as HTMLElement).closest('.entry[data-record]')) {const entry=(event.target as HTMLElement).closest<HTMLElement>('.entry[data-record]')!;stop(event);selectionMode=true;toggleSelection(Number(entry.dataset.record));return;}
+    if (!sharedReadOnly() && ((event.key === 'Enter' && event.shiftKey)||event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')) && (event.target as HTMLElement).closest('.entry[data-record]')) {const entry=(event.target as HTMLElement).closest<HTMLElement>('.entry[data-record]')!;stop(event);selectionMode=true;toggleSelection(Number(entry.dataset.record));return;}
     if (event.key === 'Escape' && options.persistentShell && root.querySelector('.sheet') && !root.querySelector('.sd-native-confirm,.sd-records-calendar-layer') && !root.querySelector('.sheet [data-act="detail"]')) { const sheet=root.querySelector<HTMLElement>('.sheet')!;stop(event);requestSheetClose(sheet);return;}
     if (event.key === 'Escape' && root.querySelector('.sd-native-header-pop')) { stop(event); closeHeaderPopover(); return; }
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -619,6 +629,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         toggleContact(wrap,opening);
       });
       summary.addEventListener('contextmenu',e=>{
+        if (sharedReadOnly()) return;
         e.preventDefault();selectionMode=true;suppressSelectionClick=false;
         items.forEach(item=>selectedSourceIds.add(Number(item.dataset.record)));renderBulkSelection();
       });

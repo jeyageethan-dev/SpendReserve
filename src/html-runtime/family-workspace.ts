@@ -116,7 +116,8 @@ export function familyWorkspace(owner: SpendDeskApplicationEngine, changed: () =
   };
   const write: FamilyWrite = async (operation, transaction, id) => {
     if (!target || !projection) return false;
-    if (writing || !projection.permissions?.[operation]) throw Error('This operation is unavailable for the shared account.');
+    if (!projection.permissions?.[operation]) throw Error('Access denied');
+    if (writing) throw Error('Wait for the current transaction to finish.');
     if (transaction?.salarySource === 'Salary' || transaction?.salaryMovement) throw Error('Salary movements must be managed by the account owner.');
     const selection = generation;
     const ownerId = target.id;

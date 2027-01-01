@@ -15,7 +15,7 @@ import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepa
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, openTabDraft, type StorageLike, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild, cleanWorkspaceBuild, workspaceRoot } from './auth-stage';
-import { acceptFamilyInvitation, getFamilyAccessAvailability, getFamilyDirectory, respondToFamilyRequest, FAMILY_ACCESS_ENABLED, type FamilyPermissions } from '../lib/familyAccess';
+import { acceptFamilyInvitation, FamilyAccessError, getFamilyAccessAvailability, getFamilyDirectory, respondToFamilyRequest, FAMILY_ACCESS_ENABLED, type FamilyPermissions } from '../lib/familyAccess';
 import { fc12StagingWorkspaceBuild, isFc12StagingLocation, readFc12StagingConfig } from './fc12-staging';
 import { isProductionWorkspaceUrl, productionWorkspaceRoot } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
@@ -1985,7 +1985,7 @@ async function start() {
           if(action==='theme'){applyThemePreference(resolveTheme(readThemePreference())==='dark'?'light':'dark');return;}
           if(action==='settings'||action==='sheets'){
             setActive(action==='settings'?'settings':'integrations',true);
-            if(!workspaceSave)showSignatureToast(roots[active],'Cloud settings are read-only in this session.',false,signatureKind('Local preview',false));
+            if(!shared?.selected()&&!workspaceSave)showSignatureToast(roots[active],'Cloud settings are read-only in this session.',false,signatureKind('Local preview',false));
           }
         }, familyAvailable, Boolean(stageOwner && !familyVisited(stageOwner.id)));
         const menu = shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing)');
@@ -1998,7 +1998,10 @@ async function start() {
       }else if (control.closest('.sd-dashboard-sidebar')) clickSource('.sd-dashboard-sidebar .profile');
       else clickSource('.sd-dashboard-header [data-pop="account"]');
     } else if (pop === 'add') {
-      if (permissions() && !permissions()?.create) return;
+      if (shared?.selected() && (active === 'lending' || !permissions()?.create)) {
+        showSignatureToast(roots[active], 'Access denied', false, 'warning');
+        return;
+      }
       if (active === 'family-connect') setActive('dashboard', true);
       control.focus({ preventScroll: true });
       clickSource(active === 'lending' ? 'button[data-act="choose"]' : '[data-pop="add"]');
@@ -2036,6 +2039,11 @@ async function start() {
     } else if (previous !== shared.selected()?.id) {
       routeScroller(active)?.scrollTo({ top: 0 });
     }
+    const selected = shared.selected();
+    if (previous !== selected?.id) {
+      clearSignatureToast();
+      showSignatureToast(roots[active], selected ? `Switched to ${selected.name}` : 'Returned to personal account');
+    }
   };
   const visitKey = (id: string) => 'sr-family-visited:' + id;
   const familyVisited = (id: string) => {
@@ -2050,7 +2058,7 @@ async function start() {
   returnToPersonal.type = 'button';
   returnToPersonal.textContent = 'Return to personal';
   returnToPersonal.onclick = () => void selectFamilyWorkspace(personalMember()).catch(error =>
-    showSignatureToast(roots[active], error instanceof Error ? error.message : 'Could not switch account.', false, 'warning'));
+    showSignatureToast(roots[active], error instanceof FamilyAccessError && error.status === 403 ? 'Access denied' : error instanceof Error ? error.message : 'Could not switch account.', false, 'warning'));
   indicator.append(indicatorLabel, returnToPersonal);
   shell.append(indicator);
   const applySharedControls = (grants?: FamilyPermissions) => {
@@ -2107,16 +2115,17 @@ async function start() {
         copy.append(name, level);
         button.append(avatar, copy);
         const selected = (shared?.selected()?.id || actorId) === member.id;
-        button.setAttribute('aria-current', String(selected));
+        if (selected) button.setAttribute('aria-current', 'true');
+        if (selected) button.classList.add('fc-switch-current');
         if (selected) {
           const selectedMark = document.createElement('span');
           selectedMark.className = 'fc-switch-check';
-          selectedMark.textContent = '✓';
+          selectedMark.textContent = '✓ Active';
           button.append(selectedMark);
         }
         button.onclick = () => {
           closeSharedHeaderPopovers(roots[active]);
-          void selectFamilyWorkspace(member).catch(error => showSignatureToast(roots[active], error instanceof Error ? error.message : 'Could not switch account.', false, 'warning'));
+          void selectFamilyWorkspace(member).catch(error => showSignatureToast(roots[active], error instanceof FamilyAccessError && error.status === 403 ? 'Access denied' : error instanceof Error ? error.message : 'Could not switch account.', false, 'warning'));
         };
         list.append(button);
       });
@@ -2145,7 +2154,7 @@ async function start() {
   canNavigate = route => {
     if (route === 'family-connect') return familyAvailable;
     if (shared?.selected() && (route === 'settings' || route === 'integrations' || route === 'lending' && !permissions()?.lending)) {
-      showSignatureToast(roots[active], route === 'lending' ? 'Lending access has not been granted.' : 'Return to your personal account to manage settings and integrations.', false, 'info');
+      showSignatureToast(roots[active], 'Access denied', false, 'warning');
       return false;
     }
     return true;
@@ -2191,7 +2200,11 @@ async function start() {
     const targetDepth = Number(state?.subDepth ?? 0);
     integrationsFromSettings = nextRoute === 'integrations' && Boolean(state?.fromSettings || new URL(location.href).searchParams.get('from') === 'settings');
     const sub=new URL(location.href).searchParams.get('sub');
-    if (canNavigate && !canNavigate(nextRoute)) { setActive('dashboard', true); return; }
+    if (canNavigate && !canNavigate(nextRoute)) {
+      setActive('dashboard', true);
+      showSignatureToast(roots[active], 'Access denied', false, 'warning');
+      return;
+    }
     setActive(nextRoute,false,integrationsFromSettings,Number(state?.scroll??0));
     if(nextRoute==='settings'||nextRoute==='integrations'){subpageHistoryDepth[nextRoute]=targetDepth;restoreNativeLocation(nextRoute,sub);refreshRouteStatus?.(nextRoute);}
   };
