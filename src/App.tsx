@@ -105,7 +105,7 @@ import {
 } from './lib/telegramAlert';
 import { createTelegramLink, getTelegramLinkStatus, TelegramLinkStatus } from './lib/telegramConnect';
 import { sendNativePushAlert } from './lib/webPush';
-import { FAMILY_ACCESS_ENABLED, fetchFamilyProjection } from './lib/familyAccess';
+import { FAMILY_ACCESS_ENABLED, fetchFamilyProjection, acceptFamilyInvitation } from './lib/familyAccess';
 import { CloudWorkspace, fetchCloudWorkspace, saveCloudWorkspace, subscribeToCloudWorkspace, unsubscribeFromCloudWorkspace } from './lib/cloudWorkspace';
 import { AuthProgressOverlay } from './components/AuthProgressOverlay';
 import {
@@ -838,6 +838,23 @@ export default function App() {
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
   const currentUserEmail = user?.email || offlineWorkspaceEmail || null;
+
+  useEffect(() => {
+    if (!FAMILY_ACCESS_ENABLED || !user?.id) return;
+    const token = new URLSearchParams(window.location.search).get('family_invite');
+    if (!token) return;
+    void acceptFamilyInvitation(token)
+      .then(() => {
+        showNotification('Family connection accepted. You can now view the shared account from Settings.', 'success');
+        try {
+          const clean = new URL(window.location.href);
+          clean.searchParams.delete('family_invite');
+          window.history.replaceState(null, '', clean.pathname + clean.search);
+        } catch {}
+      })
+      .catch((error) => showNotification(error instanceof Error ? error.message : 'Could not accept invitation.', 'error'));
+  }, [user?.id, showNotification]);
+
 
 
   const restoreOwnWorkspaceAfterFamilyView = useCallback(() => {
