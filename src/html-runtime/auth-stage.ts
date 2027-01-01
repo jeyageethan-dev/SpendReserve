@@ -51,7 +51,16 @@ export async function enterStageShell() {
   location.replace(stageUrl('shell').href);
 }
 export const enterStageAuth = () => location.replace(stageUrl('auth').href);
-export const stageAuthRedirect = (reset = false) => productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('auth', reset).href;
+export const stageAuthRedirect = (reset = false) => {
+  if (productionWorkspaceBuild) return productionWorkspaceRoot;
+  // Keep the local OAuth callback stable so Supabase's redirect allowlist can
+  // match one exact localhost URL. The auth runtime reads the returned code
+  // from the URL and continues into the local stage shell.
+  const url = new URL('./authentication.html', location.origin);
+  url.searchParams.set('stage', 'auth');
+  if (reset) url.searchParams.set('page', 'reset');
+  return url.href;
+};
 export async function stageSignOut() {
   if(productionWorkspaceBuild&&'serviceWorker' in navigator){
     const scope=new URL('/SpendReserve/notifications/',location.origin).href;
