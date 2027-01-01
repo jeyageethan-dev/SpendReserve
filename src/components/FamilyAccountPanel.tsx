@@ -34,7 +34,7 @@ export const FamilyAccountPanel: React.FC<Props> = ({
 
   if (!FAMILY_ACCESS_ENABLED || !currentUserId) return null;
 
-  const activeConnections = connections.filter((connection) => connection.status === 'active');
+  const activeConnections = connections.filter((connection) => connection.status === 'active' && connection.member_id === currentUserId);
   const active = activeConnections.find((connection) =>
     activeOwnerId && connection.owner_id === activeOwnerId
   );
