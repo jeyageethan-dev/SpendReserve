@@ -5,9 +5,7 @@ import { getSupabase } from './supabase';
  * projection endpoint have passed review. Keeping the flag false by default
  * prevents a partial connection model from changing the current shell.
  */
-export const FAMILY_ACCESS_ENABLED =
-  typeof import.meta !== 'undefined' &&
-  (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_FAMILY_ACCESS_ENABLED === 'true';
+export const FAMILY_ACCESS_ENABLED = import.meta.env.VITE_FAMILY_ACCESS_ENABLED === 'true';
 
 export type FamilyPermissions = {
   read: boolean;
