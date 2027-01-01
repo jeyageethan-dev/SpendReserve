@@ -13,8 +13,11 @@ async function mountLegacy() {
 
 async function mountApprovedWelcome() {
   document.title = 'SpendDesk';
-  root.innerHTML = '<div class="y5-shell" id="y5-shell" data-theme="light"><div class="app" id="y5-app" data-page="welcome"></div></div>';
+  const prepaint = root.querySelector('.fc12-prepaint');
+  root.innerHTML = '<div class="y5-shell" id="y5-shell" data-theme="light"><div class="app" id="y5-app" data-page="welcome"></div></div>' +
+    (prepaint ? prepaint.outerHTML : '');
   await import('./authentication-runtime');
+  root.querySelector('.fc12-prepaint')?.remove();
 }
 
 async function start() {
