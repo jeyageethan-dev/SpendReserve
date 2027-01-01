@@ -122,7 +122,13 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'create_request') {
-      const ownerId = typeof body.owner_id === 'string' ? body.owner_id : '';
+      let ownerId = typeof body.owner_id === 'string' ? body.owner_id : '';
+      const ownerEmail = cleanEmail(body.owner_email);
+      if (!ownerId && ownerEmail) {
+        const { data: users, error: usersError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        if (usersError) throw usersError;
+        ownerId = users.users.find((candidate) => cleanEmail(candidate.email) === ownerEmail)?.id || '';
+      }
       if (!ownerId || ownerId === user.id) return json({ error: 'A different account owner is required.' }, 400);
       const requestedPermissions = { ...permissionDefaults, ...(body.permissions && typeof body.permissions === 'object' ? body.permissions : {}) };
       const message = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : null;
