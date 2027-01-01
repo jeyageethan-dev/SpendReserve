@@ -15,8 +15,14 @@ const isLocalAuthenticationUrl = (url: URL) => !productionWorkspaceBuild &&
   /\/authentication\.html$/i.test(url.pathname);
 export const isAuthStage = () => {
   const url = new URL(location.href);
+  const localAuth = isLocalAuthenticationUrl(url);
+  if (localAuth && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker.getRegistrations().then(registrations =>
+      Promise.all(registrations.map(registration => registration.unregister()))
+    ).catch(() => {});
+  }
   return productionWorkspaceBuild && (isCleanWorkspaceUrl(url) || isProductionAuthenticationUrl(url)) ||
-    isLocalAuthenticationUrl(url) || new URLSearchParams(url.search).get('stage') === 'auth';
+    localAuth || new URLSearchParams(url.search).get('stage') === 'auth';
 };
 // Public browser key only. RLS, not secrecy of this key, protects user rows.
 let client: SupabaseClient | undefined;
