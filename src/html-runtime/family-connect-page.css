@@ -236,3 +236,11 @@ html.fc-shared #ns-lending :is([data-act="choose"],[data-act="confirm"],[data-ac
 .fc-zero-members svg { color: var(--fc-accent); width: 24px; height: 24px; }
 .fc-personal > div { min-width: 0; }
 .fc-permission-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+
+@media (max-width: 899px) {
+  #native-shell > .sd-native-header-pop:not(.sd-native-sidebar-pop):has([data-sd-account="family"]) {
+    width: min(352px, calc(100vw - 24px)) !important;
+    box-sizing: border-box;
+    top: calc(57px + env(safe-area-inset-top, 0px));
+  }
+}
