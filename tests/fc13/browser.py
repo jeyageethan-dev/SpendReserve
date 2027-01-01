@@ -200,6 +200,10 @@ with sync_playwright() as playwright:
     page.goto(app + '?route=family-connect', wait_until='networkidle')
     page.get_by_role('button', name='Manage FC12 member', exact=True).first.click()
     expect(page.get_by_role('heading', name='FC12 member · Account access', exact=True)).to_be_visible()
+    member_header = page.locator('.fc-permission-panel > header')
+    coords = member_header.locator('h2').bounding_box()
+    avatar_coords = member_header.locator('.fc-avatar').bounding_box()
+    assert 0 <= coords['x'] - (avatar_coords['x'] + avatar_coords['width']) <= 16, 'Account name is separated from its avatar'
     read_access = page.get_by_role('switch', name='View financial records')
     expect(read_access).to_be_checked()
     expect(read_access.locator('+ .fc-toggle-track')).to_have_css('background-color', 'rgb(50, 107, 86)')

@@ -82,7 +82,7 @@ html.dark .fc-theme, html.dark #native-shell .fc-profile-switch {
 .fc-personal .fc-avatar { width: 48px; height: 48px; }
 .fc-personal h2 { font-size: 18px; font-weight: 620; }
 .fc-personal p { margin-top: 3px; }
-.fc-personal > :last-child { margin-inline-start: auto; flex-shrink: 0; }
+.fc-personal > :is(.fc-active,.fc-button,.fc-chip) { margin-inline-start: auto; flex-shrink: 0; }
 .fc-active { align-self: stretch; background: var(--fc-selected); color: var(--fc-accent); border-radius: 8px; padding: 6px 8px; font-size: 12px; display: flex; gap: 5px; }
 .fc-active i { width: 6px; height: 6px; background: currentColor; border-radius: 50%; margin-top: 5px; }
 .fc-request-link { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: start; }
