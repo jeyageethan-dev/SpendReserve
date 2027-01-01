@@ -94,9 +94,11 @@ export const createFamilyConnectionRequest = (
   ownerId: string | null,
   permissions?: Partial<FamilyPermissions>,
   message?: string,
+  ownerEmail?: string,
 ) => invoke<{ request: FamilyConnectionRequest }>({
   action: 'create_request',
   owner_id: ownerId,
+  owner_email: ownerEmail,
   permissions,
   message,
 });
