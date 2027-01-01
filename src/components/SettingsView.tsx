@@ -63,6 +63,7 @@ import { generateBankStatementPdf } from '../lib/statementPdf';
 import { triggerFeedback, isSoundFeedbackEnabled, setSoundFeedbackEnabled } from '../lib/haptics';
 import { getNativePushStatus, listNotificationLogs, subscribeToNativePush, unsubscribeNativePush, NativePushStatus } from '../lib/webPush';
 import './approved-settings-integration.css';
+import { FamilyAccountPanel } from './FamilyAccountPanel';
 
 interface IosSwitchProps {
   checked: boolean;
@@ -136,6 +137,9 @@ interface SettingsViewProps {
   initialSection?: 'main' | 'categories' | 'preferences' | 'budget' | 'cloud' | 'data' | 'about' | 'profile';
   onNotification?: (msg: string, type?: 'success' | 'info' | 'error') => void;
   totalCashBalance?: number;
+  familyActiveOwnerId?: string | null;
+  onSwitchFamilyAccount?: (ownerId: string) => void;
+  onExitFamilyAccount?: () => void;
 }
 
 const COMMON_CURRENCIES = [
@@ -198,6 +202,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onResetSignIn,
   initialSection = 'main',
   onNotification,
+  familyActiveOwnerId = null,
+  onSwitchFamilyAccount,
+  onExitFamilyAccount,
 }) => {
   const workspaceEmail = storageEmail || user?.email || 'guest';
   // Navigation: 'main' is the WhatsApp-style Profile + options menu; clicking an option opens its sub-page
@@ -898,6 +905,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* ============================================================== */}
             {currentSubPage === 'main' && (
               <div className="grid grid-cols-1 gap-6">
+                <FamilyAccountPanel
+                  currentUserId={user?.id}
+                  activeOwnerId={familyActiveOwnerId}
+                  onSwitch={onSwitchFamilyAccount || (() => {})}
+                  onExit={onExitFamilyAccount || (() => {})}
+                />
                 {/* Left Column on Desktop: Profile Card & Quick Info */}
                 <div className="space-y-4">
                   {/* Profile overview */}
