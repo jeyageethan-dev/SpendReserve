@@ -105,6 +105,7 @@ import {
 } from './lib/telegramAlert';
 import { createTelegramLink, getTelegramLinkStatus, TelegramLinkStatus } from './lib/telegramConnect';
 import { sendNativePushAlert } from './lib/webPush';
+import { FAMILY_ACCESS_ENABLED, fetchFamilyProjection } from './lib/familyAccess';
 import { CloudWorkspace, fetchCloudWorkspace, saveCloudWorkspace, subscribeToCloudWorkspace, unsubscribeFromCloudWorkspace } from './lib/cloudWorkspace';
 import { AuthProgressOverlay } from './components/AuthProgressOverlay';
 import {
@@ -442,6 +443,9 @@ export default function App() {
   // session — this card is where the new password is chosen.
   const [isRecoveryOpen, setIsRecoveryOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<'main' | 'categories' | 'preferences' | 'budget' | 'cloud' | 'data' | 'about' | 'profile'>('main');
+  const [familyActiveOwnerId, setFamilyActiveOwnerId] = useState<string | null>(null);
+  const [familySwitchLoading, setFamilySwitchLoading] = useState(false);
+  const isFamilyReadOnly = Boolean(familyActiveOwnerId);
   const [deleteCandidate, setDeleteCandidate] = useState<Transaction | null>(null);
   const [selectedTransactionIds, setSelectedTransactionIds] = useState<string[]>([]);
   // Friendly "set up your Google Sheet" popup. Replaces the raw Google API
@@ -834,6 +838,52 @@ export default function App() {
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
   const currentUserEmail = user?.email || offlineWorkspaceEmail || null;
+
+
+  const restoreOwnWorkspaceAfterFamilyView = useCallback(() => {
+    const scope = currentUserEmail || 'guest';
+    setFamilyActiveOwnerId(null);
+    setTransactions(sanitizeTransactions(loadStoredTransactions(scope)));
+    setLendItems(loadStoredLendItems(scope));
+    setCategories(loadStoredCategoryDefs(scope));
+    setBudgetConfig(loadStoredBudgetConfig(scope));
+    setUserProfile(loadStoredProfile(scope));
+    setActiveSheet(loadStoredSheetMeta(scope));
+    setAlertPhone(loadStoredAlertPhone(scope));
+    setTelegramAlertConfig(loadStoredTelegramAlertConfig(scope));
+    setCurrency('Rs');
+    showNotification('Returned to your account.', 'success');
+  }, [currentUserEmail, showNotification]);
+
+  const switchFamilyAccount = useCallback(async (ownerId: string) => {
+    if (!FAMILY_ACCESS_ENABLED || !ownerId || familySwitchLoading) return;
+    setFamilySwitchLoading(true);
+    try {
+      const projection = await fetchFamilyProjection(ownerId);
+      const workspace = projection.workspace;
+      setFamilyActiveOwnerId(ownerId);
+      setTransactions(sanitizeTransactions((workspace.transactions || []) as Transaction[]));
+      setLendItems((workspace.lendItems || []) as LendItem[]);
+      setCategories((workspace.categories || []) as CategoryDef[]);
+      setBudgetConfig((workspace.budgetConfig || loadStoredBudgetConfig(currentUserEmail)) as BudgetConfig);
+      setCurrency(workspace.currency || 'Rs');
+      setUserProfile({
+        name: workspace.profile?.name || 'Connected account',
+        email: '',
+        avatar: null,
+      });
+      setActiveSheet(null);
+      setAlertPhone('');
+      setTelegramAlertConfig({ enabled: false, chatId: '' });
+      setActiveTab('dashboard');
+      showNotification('Connected account opened in read-only mode.', 'success');
+    } catch (error) {
+      showNotification(error instanceof Error ? error.message : 'Could not open connected account.', 'error');
+    } finally {
+      setFamilySwitchLoading(false);
+    }
+  }, [currentUserEmail, familySwitchLoading, showNotification]);
+
   const currentStorageScope = currentUserEmail || 'guest';
   const [loadedStorageScope, setLoadedStorageScope] = useState<string>('');
   const isPendingSignedOutReplay = Boolean(
@@ -937,6 +987,7 @@ export default function App() {
   }, [currentUserEmail]);
 
   const handleUpdateProfile = (updated: Partial<UserProfile>) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     markSettingsDirty(currentUserEmail);
     const nextProfile = { ...userProfile, ...updated };
     setUserProfile(nextProfile);
@@ -989,6 +1040,7 @@ export default function App() {
 
   // Save budget configuration
   const handleUpdateBudgetConfig = (config: BudgetConfig) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     markSettingsDirty(currentUserEmail);
     setBudgetConfig(config);
     saveStoredBudgetConfig(config, currentUserEmail);
@@ -997,6 +1049,7 @@ export default function App() {
 
   // Update alert phone
   const handleUpdateAlertPhone = (phone: string) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     markSettingsDirty(currentUserEmail);
     setAlertPhone(phone);
     saveStoredAlertPhone(phone, currentUserEmail);
@@ -1004,6 +1057,7 @@ export default function App() {
   };
 
   const handleUpdateTelegramAlertConfig = (config: TelegramAlertConfig) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     markSettingsDirty(currentUserEmail);
     const nextConfig = { enabled: Boolean(config.enabled && config.chatId.trim()), chatId: config.chatId.trim() };
     setTelegramAlertConfig(nextConfig);
@@ -2160,6 +2214,7 @@ export default function App() {
 
   // Add / Edit Transaction Handler with SMS Notification
   const handleSaveTransaction = (data: Omit<Transaction, 'id' | 'createdAt'> & { id?: string; sendSmsTo?: string }): boolean => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return false; }
     // MANDATORY GOOGLE SHEET SETUP — enforced inside the save logic itself,
     // not just in the UI. A signed-in account with no valid connected sheet
     // cannot add, edit or save anything: the setup onboarding opens instead
@@ -2334,10 +2389,12 @@ export default function App() {
 
   // Safe Deletion Handler
   const handleDeleteTransaction = (tx: Transaction) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     setDeleteCandidate(tx);
   };
 
   const confirmDelete = () => {
+    if (isFamilyReadOnly) { setDeleteCandidate(null); return; }
     if (!deleteCandidate) return;
     // Setup-first, same as saving: the confirmation stays on screen behind
     // the onboarding, so the intent and the row both survive the detour.
@@ -2380,6 +2437,7 @@ export default function App() {
 
   // Lend & Borrow Handlers
   const handleAddLendItem = (data: Omit<LendItem, 'id' | 'createdAt'>) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     const newItem: LendItem = {
       ...data,
       id: 'lend-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7),
@@ -2420,6 +2478,7 @@ export default function App() {
   };
 
   const handleEditLendItem = (id: string, data: Omit<LendItem, 'id' | 'createdAt'>) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     const current = lendItems.find(item => item.id === id);
     if (!current) return;
     const updated = lendItems.map(item => item.id === id ? { ...item, ...data, id: item.id, createdAt: item.createdAt } : item);
@@ -2440,6 +2499,7 @@ export default function App() {
   };
 
   const handleToggleLendStatus = (id: string) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     const item = lendItems.find((i) => i.id === id);
     if (!item) return;
     const nextStatus: 'pending' | 'settled' = item.status === 'pending' ? 'settled' : 'pending';
@@ -2568,6 +2628,7 @@ export default function App() {
   };
 
   const handleDeleteLendItem = (id: string) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     const updated = lendItems.filter((i) => i.id !== id);
     markLendIdsDeleted([id], currentUserEmail);
     markLendDelete(id, currentUserEmail);
@@ -3254,6 +3315,7 @@ export default function App() {
               onBack={() => setActiveTab('dashboard')}
               currency={currency}
               onUpdateCurrency={(c) => {
+                if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
                 markSettingsDirty(currentUserEmail);
                 setCurrency(c);
                 if (user?.email) {
@@ -3265,6 +3327,7 @@ export default function App() {
               }}
               dailyRefresh={dailyRefresh}
               onUpdateDailyRefresh={(enabled) => {
+                if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
                 markSettingsDirty(currentUserEmail);
                 handleUpdateDailyRefresh(enabled);
                 queueCloudSync();
@@ -3294,9 +3357,13 @@ export default function App() {
               transactions={transactions}
               lendItems={lendItems}
               userProfile={userProfile}
+              familyActiveOwnerId={familyActiveOwnerId}
+              onSwitchFamilyAccount={switchFamilyAccount}
+              onExitFamilyAccount={restoreOwnWorkspaceAfterFamilyView}
               onUpdateProfile={handleUpdateProfile}
-              onUpdateCategories={(newCats) => setCategories(newCats)}
+              onUpdateCategories={(newCats) => { if (!isFamilyReadOnly) setCategories(newCats); else showNotification('Connected account is read-only.', 'info'); }}
               onResetAllData={() => {
+                if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
                 // 1. BACKUP FIRST - download a full JSON restore point before
                 // anything is destroyed, per the safety requirement.
                 try {
