@@ -4,6 +4,7 @@ import {
   FAMILY_ACCESS_ENABLED,
   FamilyConnection,
   listFamilyConnections,
+  createFamilyInvitation,
 } from '../lib/familyAccess';
 
 type Props = {
@@ -22,6 +23,9 @@ export const FamilyAccountPanel: React.FC<Props> = ({
   const [connections, setConnections] = useState<FamilyConnection[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteLink, setInviteLink] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!FAMILY_ACCESS_ENABLED || !currentUserId) return;
@@ -34,8 +38,28 @@ export const FamilyAccountPanel: React.FC<Props> = ({
 
   if (!FAMILY_ACCESS_ENABLED || !currentUserId) return null;
 
-  const activeConnections = connections.filter((connection) => connection.status === 'active' && connection.member_id === currentUserId);
-  const active = activeConnections.find((connection) =>
+  const activeConnections = connections.filter((connection) => connection.status === 'active');
+  const sharedWithMe = activeConnections.filter((connection) => connection.member_id === currentUserId);
+  const sharedByMe = activeConnections.filter((connection) => connection.owner_id === currentUserId);
+  const submitInvitation = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!inviteEmail.trim() || submitting) return;
+    setSubmitting(true);
+    setError('');
+    setInviteLink('');
+    try {
+      const result = await createFamilyInvitation(inviteEmail.trim());
+      const link = new URL('/SpendReserve/app/', window.location.origin);
+      link.searchParams.set('family_invite', result.invite_token);
+      setInviteLink(link.toString());
+      setInviteEmail('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not create invitation.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  const active = sharedWithMe.find((connection) =>
     activeOwnerId && connection.owner_id === activeOwnerId
   );
 
@@ -58,12 +82,32 @@ export const FamilyAccountPanel: React.FC<Props> = ({
 
       {error && <p className="mt-3 text-xs text-rose-600">{error}</p>}
 
-      {!loading && !error && activeConnections.length === 0 && (
+      {!loading && !error && sharedWithMe.length === 0 && sharedByMe.length === 0 && (
         <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">No connected accounts yet.</p>
       )}
 
+      <form onSubmit={submitInvitation} className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <input
+          type="email"
+          value={inviteEmail}
+          onChange={(event) => setInviteEmail(event.target.value)}
+          placeholder="family member email"
+          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950"
+          aria-label="Family member email"
+        />
+        <button type="submit" disabled={!inviteEmail.trim() || submitting} className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+          {submitting ? 'Creating…' : 'Invite'}
+        </button>
+      </form>
+      {inviteLink && (
+        <div className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+          Invitation ready. Share this one-time link with the invited account:
+          <button type="button" className="mt-1 block max-w-full truncate font-semibold underline" onClick={() => void navigator.clipboard?.writeText(inviteLink)}>{inviteLink}</button>
+        </div>
+      )}
+
       <div className="mt-3 space-y-2">
-        {activeConnections.map((connection) => {
+        {sharedWithMe.map((connection) => {
           const isActive = connection.owner_id === activeOwnerId;
           const label = connection.display_name || connection.relationship_label || 'Connected account';
           return (
