@@ -40,7 +40,9 @@ export const stageClient = () => {
   });
 };
 export function stageUrl(page: 'auth' | 'shell', reset = false) {
-  if(productionWorkspaceBuild&&page==='shell')return new URL('app/',productionWorkspaceRoot);
+  // Keep the FC12 preview on the React entry root. The old /app/ native
+  // document is a separate production shell and causes a visible hand-off.
+  if(productionWorkspaceBuild&&page==='shell')return new URL('./',productionWorkspaceRoot);
   if(productionWorkspaceBuild&&page==='auth'){
     const url=new URL('login/',productionWorkspaceRoot);
     if(reset)url.searchParams.set('page','reset');
@@ -65,7 +67,15 @@ export async function enterStageShell() {
 }
 export const enterStageAuth = () => location.replace(stageUrl('auth').href);
 export const stageAuthRedirect = (reset = false) => {
-  if (productionWorkspaceBuild) return productionWorkspaceRoot;
+  if (productionWorkspaceBuild) {
+    // Supabase returns the PKCE code to this same-origin URL. The stage query
+    // makes production-entry load authentication-runtime first, exchange the
+    // code once, then replace the URL with the authenticated shell.
+    const url = new URL('./', productionWorkspaceRoot);
+    url.searchParams.set('stage', 'auth');
+    if (reset) url.searchParams.set('page', 'reset');
+    return url.href;
+  }
   // Keep the local OAuth callback stable so Supabase's redirect allowlist can
   // match one exact localhost URL. The auth runtime reads the returned code
   // from the URL and continues into the local stage shell.
