@@ -76,3 +76,39 @@ export type FamilyProjection = {
 
 export const fetchFamilyProjection = (ownerId: string) =>
   invoke<FamilyProjection>({ action: 'projection', owner_id: ownerId });
+
+export type FamilyConnectionRequest = {
+  id: string;
+  requester_id: string;
+  owner_id: string;
+  status: 'pending' | 'approved' | 'declined' | 'cancelled';
+  requested_permissions: FamilyPermissions;
+  message?: string | null;
+  decided_by?: string | null;
+  decided_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export const createFamilyConnectionRequest = (
+  ownerId: string,
+  permissions?: Partial<FamilyPermissions>,
+  message?: string,
+) => invoke<{ request: FamilyConnectionRequest }>({
+  action: 'create_request',
+  owner_id: ownerId,
+  permissions,
+  message,
+});
+
+export const listFamilyConnectionRequests = () =>
+  invoke<{ requests: FamilyConnectionRequest[] }>({ action: 'list_requests' });
+
+export const decideFamilyConnectionRequest = (
+  requestId: string,
+  decision: 'approve' | 'decline',
+) => invoke<{ request?: FamilyConnectionRequest; connection?: FamilyConnection }>({
+  action: 'decide_request',
+  request_id: requestId,
+  decision,
+});
