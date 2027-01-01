@@ -916,7 +916,7 @@ export default function App() {
       }
     };
     void verify();
-    const timer = window.setInterval(() => void verify(), 30_000);
+    const timer = window.setInterval(() => void verify(), 5_000);
     return () => {
       disposed = true;
       window.clearInterval(timer);
