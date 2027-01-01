@@ -144,7 +144,7 @@ html.dark .fc-theme, html.dark #native-shell .fc-profile-switch {
 .fc-toggles label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fc-toggle-control { position: relative; width: 42px; height: 26px; flex-shrink: 0; }
 .fc-toggle-control input { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; margin: 0; opacity: 0; cursor: pointer; }
-.fc-toggle-track { display: block; width: 100%; height: 100%; border-radius: 999px; background: var(--fc-line); pointer-events: none; }
+.fc-toggle-track { position: absolute; inset: 0; display: block; border-radius: 999px; background: var(--fc-line); pointer-events: none; }
 .fc-toggle-track::after { content: ""; position: absolute; top: 4px; inset-inline-start: 4px; border-radius: 50%; width: 18px; height: 18px; background: #fff; }
 .fc-toggle-control input:checked + .fc-toggle-track { background: var(--fc-primary); }
 .fc-toggle-control input:checked + .fc-toggle-track::after { inset-inline-start: 20px; }

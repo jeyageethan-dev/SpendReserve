@@ -194,6 +194,13 @@ with sync_playwright() as playwright:
     read_access = page.get_by_role('switch', name='View financial records')
     expect(read_access).to_be_checked()
     expect(read_access.locator('+ .fc-toggle-track')).to_have_css('background-color', 'rgb(50, 107, 86)')
+    read_label = read_access.locator('xpath=ancestor::label')
+    track = read_access.locator('+ .fc-toggle-track')
+    label_bounds = read_label.bounding_box()
+    track_bounds = track.bounding_box()
+    assert abs((label_bounds['y'] + label_bounds['height'] / 2) - (track_bounds['y'] + track_bounds['height'] / 2)) <= 1
+    page.get_by_role('switch', name='Edit transactions').uncheck()
+    page.get_by_role('switch', name='Delete transactions').uncheck()
     expect(page.get_by_role('button', name='Save permissions')).to_be_visible()
     capture(page, 'desktop-member-access')
     context.close()
