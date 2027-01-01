@@ -1014,19 +1014,19 @@ export default function App() {
 
   // Save transactions to user-scoped local storage whenever they change
   useEffect(() => {
-    if (loadedStorageScope !== currentStorageScope) return;
+    if (isFamilyReadOnly || loadedStorageScope !== currentStorageScope) return;
     saveStoredTransactions(transactions, currentUserEmail);
   }, [transactions, currentUserEmail, currentStorageScope, loadedStorageScope]);
 
   // Save lend items to user-scoped local storage
   useEffect(() => {
-    if (loadedStorageScope !== currentStorageScope) return;
+    if (isFamilyReadOnly || loadedStorageScope !== currentStorageScope) return;
     saveStoredLendItems(lendItems, currentUserEmail);
   }, [lendItems, currentUserEmail, currentStorageScope, loadedStorageScope]);
 
   // Save active sheet meta to user-scoped local storage
   useEffect(() => {
-    if (loadedStorageScope !== currentStorageScope) return;
+    if (isFamilyReadOnly || loadedStorageScope !== currentStorageScope) return;
     saveStoredSheetMeta(activeSheet, currentUserEmail);
   }, [activeSheet, currentUserEmail, currentStorageScope, loadedStorageScope]);
 
@@ -1127,6 +1127,7 @@ export default function App() {
   }, [isSignedOutLocalMode, offlineWorkspaceEmail, transactions, lendItems, budgetConfig, activeSheet, userProfile, currency, getLatestWorkspace]);
 
   const applyCloudWorkspace = useCallback((workspace: CloudWorkspace) => {
+    if (isFamilyReadOnly) return;
     if (!workspace || workspace.version !== 1 || !Number.isFinite(workspace.updatedAt)) return;
     // OWNERSHIP GUARD. Never apply another account's snapshot to this one.
     // The realtime/local broadcast channels are shared, so a push from account
@@ -1227,10 +1228,10 @@ export default function App() {
       try { localStorage.setItem('spenddesk_daily_refresh', workspace.dailyRefresh ? 'on' : 'off'); } catch {}
     }
     setCloudWorkspaceRevision((revision) => revision + 1);
-  }, [currentUserEmail]);
+  }, [currentUserEmail, isFamilyReadOnly]);
 
   const queueCloudSync = useCallback((customWorkspace?: CloudWorkspace) => {
-    if (!user?.email || !cloudSyncReady) return;
+    if (isFamilyReadOnly || !user?.email || !cloudSyncReady) return;
     if (cloudSyncTimerRef.current) window.clearTimeout(cloudSyncTimerRef.current);
     
     // Bump version immediately to stamp freshness and reject any older remote incoming messages
@@ -1246,7 +1247,7 @@ export default function App() {
         })
         .catch((error) => console.error('Cloud workspace sync failed:', error));
     }, 600);
-  }, [user?.email, cloudSyncReady, currentUserEmail, getLatestWorkspace]);
+  }, [user?.email, cloudSyncReady, currentUserEmail, getLatestWorkspace, isFamilyReadOnly]);
 
   // Cloud Workspace Subscription: runs strictly on user login or network status changes
   useEffect(() => {
