@@ -105,7 +105,7 @@ import {
 } from './lib/telegramAlert';
 import { createTelegramLink, getTelegramLinkStatus, TelegramLinkStatus } from './lib/telegramConnect';
 import { sendNativePushAlert } from './lib/webPush';
-import { FAMILY_ACCESS_ENABLED, fetchFamilyProjection, acceptFamilyInvitation } from './lib/familyAccess';
+import { FAMILY_ACCESS_ENABLED, fetchFamilyProjection, acceptFamilyInvitation, performDelegatedTransaction, FamilyPermissions } from './lib/familyAccess';
 import { CloudWorkspace, fetchCloudWorkspace, saveCloudWorkspace, subscribeToCloudWorkspace, unsubscribeFromCloudWorkspace } from './lib/cloudWorkspace';
 import { AuthProgressOverlay } from './components/AuthProgressOverlay';
 import {
@@ -444,6 +444,8 @@ export default function App() {
   const [isRecoveryOpen, setIsRecoveryOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<'main' | 'categories' | 'preferences' | 'budget' | 'cloud' | 'data' | 'about' | 'profile'>('main');
   const [familyActiveOwnerId, setFamilyActiveOwnerId] = useState<string | null>(null);
+  const [familyPermissions, setFamilyPermissions] = useState<FamilyPermissions | null>(null);
+  const [familyWorkspaceRevision, setFamilyWorkspaceRevision] = useState(0);
   const [familySwitchLoading, setFamilySwitchLoading] = useState(false);
   const familyInviteHandledRef = useRef<string | null>(null);
   const isFamilyReadOnly = Boolean(familyActiveOwnerId);
@@ -862,6 +864,8 @@ export default function App() {
   const restoreOwnWorkspaceAfterFamilyView = useCallback(() => {
     const scope = currentUserEmail || 'guest';
     setFamilyActiveOwnerId(null);
+    setFamilyPermissions(null);
+    setFamilyWorkspaceRevision(0);
     setTransactions(sanitizeTransactions(loadStoredTransactions(scope)));
     setLendItems(loadStoredLendItems(scope));
     setCategories(loadStoredCategoryDefs(scope));
@@ -881,6 +885,8 @@ export default function App() {
       const projection = await fetchFamilyProjection(ownerId);
       const workspace = projection.workspace;
       setFamilyActiveOwnerId(ownerId);
+      setFamilyPermissions(projection.permissions || { read: true, create: false, edit: false, delete: false, manage_connections: false });
+      setFamilyWorkspaceRevision(Number(workspace.updatedAt || 0));
       setTransactions(sanitizeTransactions((workspace.transactions || []) as Transaction[]));
       setLendItems((workspace.lendItems || []) as LendItem[]);
       setCategories((workspace.categories || []) as CategoryDef[]);
@@ -2256,6 +2262,36 @@ export default function App() {
 
   // Add / Edit Transaction Handler with SMS Notification
   const handleSaveTransaction = (data: Omit<Transaction, 'id' | 'createdAt'> & { id?: string; sendSmsTo?: string }): boolean => {
+    // Phase 3: delegated writes never touch the actor's local/cloud workspace.
+    // The edge function re-checks the connection, permission and revision before
+    // changing the selected owner's workspace.
+    if (isFamilyReadOnly) {
+      const operation = data.id ? 'edit' : 'create';
+      const allowed = operation === 'create' ? familyPermissions?.create : familyPermissions?.edit;
+      if (!familyActiveOwnerId || !allowed || !familyWorkspaceRevision) {
+        showNotification('This connected account is read-only for this action.', 'info');
+        return false;
+      }
+      const { sendSmsTo, ...transaction } = data;
+      const requestId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `fc12-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      void performDelegatedTransaction(
+        familyActiveOwnerId,
+        operation,
+        familyWorkspaceRevision,
+        requestId,
+        transaction as Record<string, unknown>,
+        data.id,
+      ).then((result) => {
+        const workspace = result.workspace;
+        setFamilyWorkspaceRevision(Number(workspace.updatedAt || 0));
+        setTransactions(sanitizeTransactions((workspace.transactions || []) as Transaction[]));
+        setLendItems((workspace.lendItems || []) as LendItem[]);
+        showNotification(result.duplicate ? 'Transaction already applied.' : (operation === 'create' ? 'Transaction added to connected account.' : 'Transaction updated.'), 'success');
+      }).catch((error) => {
+        showNotification(error instanceof Error ? error.message : 'Could not save delegated transaction.', 'error');
+      });
+      return true;
+    }
     if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return false; }
     // MANDATORY GOOGLE SHEET SETUP — enforced inside the save logic itself,
     // not just in the UI. A signed-in account with no valid connected sheet
@@ -2431,12 +2467,36 @@ export default function App() {
 
   // Safe Deletion Handler
   const handleDeleteTransaction = (tx: Transaction) => {
-    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
+    if (isFamilyReadOnly) {
+      if (!familyActiveOwnerId || familyPermissions?.delete !== true || !familyWorkspaceRevision) {
+        showNotification('This connected account is read-only for deletion.', 'info');
+        return;
+      }
+      setDeleteCandidate(tx);
+      return;
+    }
     setDeleteCandidate(tx);
   };
 
   const confirmDelete = () => {
-    if (isFamilyReadOnly) { setDeleteCandidate(null); return; }
+    if (isFamilyReadOnly) {
+      if (!deleteCandidate || !familyActiveOwnerId || familyPermissions?.delete !== true || !familyWorkspaceRevision) {
+        setDeleteCandidate(null);
+        return;
+      }
+      const target = deleteCandidate;
+      const requestId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `fc12-delete-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      setDeleteCandidate(null);
+      void performDelegatedTransaction(familyActiveOwnerId, 'delete', familyWorkspaceRevision, requestId, undefined, target.id)
+        .then((result) => {
+          const workspace = result.workspace;
+          setFamilyWorkspaceRevision(Number(workspace.updatedAt || 0));
+          setTransactions(sanitizeTransactions((workspace.transactions || []) as Transaction[]));
+          showNotification(result.duplicate ? 'Delete already applied.' : 'Transaction deleted from connected account.', 'success');
+        })
+        .catch((error) => showNotification(error instanceof Error ? error.message : 'Could not delete delegated transaction.', 'error'));
+      return;
+    }
     if (!deleteCandidate) return;
     // Setup-first, same as saving: the confirmation stays on screen behind
     // the onboarding, so the intent and the row both survive the detour.
