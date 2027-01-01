@@ -33,6 +33,9 @@ const permissionDefaults = {
   edit: false,
   delete: false,
   manage_connections: false,
+  dashboard: false,
+  notifications: false,
+  combined_reporting: false,
 };
 
 Deno.serve(async (req) => {
@@ -371,6 +374,65 @@ Deno.serve(async (req) => {
             ? { name: (workspace.profile as Record<string, unknown>).name || '' }
             : { name: '' },
         },
+      });
+    }
+
+    if (action === 'overview') {
+      // Phase 4: return only the explicitly granted combined-reporting scope.
+      // The signed-in actor stays the recipient; target owners never become
+      // impersonated sessions and personal integrations are never included.
+      const { data: connections, error: connectionsError } = await admin.from('family_connections')
+        .select('id,owner_id,permissions,status,display_name,relationship_label')
+        .eq('member_id', user.id).eq('status', 'active');
+      if (connectionsError) throw connectionsError;
+      const eligible = (connections || []).filter((connection) =>
+        connection.permissions?.read === true && connection.permissions?.combined_reporting === true
+      );
+      const members: Array<Record<string, unknown>> = [];
+      for (const connection of eligible) {
+        const { data: row, error: workspaceError } = await admin.from('user_workspaces')
+          .select('workspace').eq('user_id', connection.owner_id).maybeSingle();
+        if (workspaceError) throw workspaceError;
+        const workspace = row?.workspace && typeof row.workspace === 'object' ? row.workspace as Record<string, unknown> : {};
+        const transactions = Array.isArray(workspace.transactions) ? workspace.transactions as Record<string, unknown>[] : [];
+        const today = new Date().toISOString().slice(0, 10);
+        const month = today.slice(0, 7);
+        const expenses = transactions.filter((transaction) =>
+          typeof transaction.date === 'string' && transaction.type === 'cash_expense' || transaction.type === 'card_expense'
+        );
+        const todaySpending = expenses.filter((transaction) => transaction.date === today)
+          .reduce((sum, transaction) => sum + (Number(transaction.amount) || 0), 0);
+        const monthSpending = expenses.filter((transaction) => typeof transaction.date === 'string' && transaction.date.startsWith(month))
+          .reduce((sum, transaction) => sum + (Number(transaction.amount) || 0), 0);
+        const sorted = transactions
+          .filter((transaction) => typeof transaction.createdAt === 'number')
+          .sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+        const latest = sorted[0];
+        const budget = workspace.budgetConfig && typeof workspace.budgetConfig === 'object'
+          ? workspace.budgetConfig as Record<string, unknown> : {};
+        const lowThreshold = Number(budget.lowCashThreshold || 0);
+        const alert = lowThreshold > 0 && todaySpending >= lowThreshold
+          ? { kind: 'spending', title: 'Important activity', detail: 'Today\'s spending crossed the configured alert threshold.' }
+          : null;
+        members.push({
+          owner_id: connection.owner_id,
+          connection_id: connection.id,
+          display_name: connection.display_name || connection.relationship_label || null,
+          currency: typeof workspace.currency === 'string' ? workspace.currency : 'LKR',
+          today_spending: todaySpending,
+          month_spending: monthSpending,
+          last_activity: latest && typeof latest.createdAt === 'number' ? new Date(latest.createdAt).toISOString() : null,
+          alert: connection.permissions?.notifications === true ? alert : null,
+        });
+        await admin.from('family_audit_events').insert({
+          owner_id: connection.owner_id, actor_id: user.id, connection_id: connection.id,
+          action: 'family_overview_read', resource_type: 'family_overview',
+          metadata: { member_count: 1 },
+        });
+      }
+      return json({
+        members,
+        coverage: { included: members.length, available: (connections || []).length },
       });
     }
 
