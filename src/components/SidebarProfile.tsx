@@ -14,6 +14,7 @@ import {
 import { GoogleSheetMeta } from '../types/finance';
 import { UserProfile } from '../lib/storage';
 import { triggerFeedback } from '../lib/haptics';
+import { FamilyAccountSwitcher } from './FamilyAccountSwitcher';
 
 interface SidebarProfileProps {
   user: any;
@@ -28,6 +29,9 @@ interface SidebarProfileProps {
   onOpenProfile: () => void;
   onOpenAuthHelp: () => void;
   collapsed?: boolean;
+  familyActiveOwnerId?: string | null;
+  onSwitchFamilyAccount?: (ownerId: string) => void;
+  onExitFamilyAccount?: () => void;
 }
 
 /**
@@ -48,6 +52,9 @@ export const SidebarProfile: React.FC<SidebarProfileProps> = ({
   onOpenProfile,
   onOpenAuthHelp,
   collapsed = false,
+  familyActiveOwnerId = null,
+  onSwitchFamilyAccount,
+  onExitFamilyAccount,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -141,6 +148,13 @@ export const SidebarProfile: React.FC<SidebarProfileProps> = ({
 
               {/* Actions */}
               <div className="p-2 space-y-1">
+                <FamilyAccountSwitcher
+                  userId={user?.id}
+                  activeOwnerId={familyActiveOwnerId}
+                  onSwitch={onSwitchFamilyAccount || (() => {})}
+                  onExit={onExitFamilyAccount || (() => {})}
+                  onClose={() => setIsOpen(false)}
+                />
                 <button
                   type="button"
                   onClick={() => {
