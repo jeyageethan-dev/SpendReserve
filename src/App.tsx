@@ -1359,6 +1359,7 @@ export default function App() {
 
   // Save active sheet metadata
   const handleSetActiveSheet = (meta: GoogleSheetMeta | null) => {
+    if (isFamilyReadOnly) { showNotification('Connected account is read-only.', 'info'); return; }
     const isNewSheet = Boolean(meta?.id && meta.id !== activeSheet?.id);
     markSettingsDirty(currentUserEmail);
     setActiveSheet(meta);
@@ -1903,6 +1904,7 @@ export default function App() {
     options: { silent?: boolean; interactive?: boolean } = { silent: true },
     snapshot?: { transactions: Transaction[]; lendItems: LendItem[] }
   ): Promise<boolean> => {
+    if (isFamilyReadOnly) { if (!options.silent) showNotification('Connected account is read-only.', 'info'); return false; }
     let sheetToSync = activeSheet;
     if (!sheetToSync) {
       // Only THIS account's sheet - or, when nobody is signed in, the sheet
