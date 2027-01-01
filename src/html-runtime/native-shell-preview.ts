@@ -15,7 +15,7 @@ import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepa
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, openTabDraft, type StorageLike, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild, cleanWorkspaceBuild, workspaceRoot } from './auth-stage';
-import { acceptFamilyInvitation, getFamilyAccessAvailability, FAMILY_ACCESS_ENABLED } from '../lib/familyAccess';
+import { acceptFamilyInvitation, getFamilyAccessAvailability, getFamilyDirectory, respondToFamilyRequest, FAMILY_ACCESS_ENABLED, type FamilyPermissions } from '../lib/familyAccess';
 import { fc12StagingWorkspaceBuild, isFc12StagingLocation, readFc12StagingConfig } from './fc12-staging';
 import { isProductionWorkspaceUrl, productionWorkspaceRoot } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
@@ -43,16 +43,27 @@ import { observeProgress, installSourceExitMotion } from './interaction-motion';
 import { updateSmartSync, installValueMotion, installNativeTouchAndKeyboard } from './final-native-polish';
 import { installRecordInteractionPolish } from './record-interaction-polish';
 import { createSharedShellMarkup } from './shared-dashboard-header';
-import { workspaceDate, selectWorkspaceDate } from './selected-workspace-date';
+import { workspaceDate, selectWorkspaceDate, resetWorkspaceDate } from './selected-workspace-date';
 import { openRecordsCalendar, closeSharedHeaderPopovers, openSharedAccountMenu } from './shared-native-ui';
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
 import { createShellOverlaySynchronizer } from './shell-overlays';
+import { familyWorkspace } from './family-workspace';
+import { permissionSummary, requestSender } from './family-permissions';
+import type { FamilyMember, mountFamilyConnect } from './family-connect-page';
 import './native-shell-preview.css';
 import '../../reserve.css';
 import './premium-design-system.css';
 
-type Route = 'dashboard' | 'records' | 'analytics' | 'lending' | 'integrations' | 'settings';
+type Route = 'dashboard' | 'records' | 'analytics' | 'lending' | 'integrations' | 'settings' | 'family-connect';
+const familyRoute = document.createElement('div');
+familyRoute.id = 'ns-family-connect';
+familyRoute.className = 'ns-route fc-theme';
+const familyScroll = document.createElement('div');
+familyScroll.className = 'workspace fc-workspace';
+familyRoute.append(familyScroll);
+document.getElementById('ns-route-host')?.append(familyRoute);
 const roots: Record<Route, HTMLElement> = {
+  'family-connect': familyRoute,
   dashboard: document.querySelector('#ns-dashboard')!,
   records: document.querySelector('#ns-records')!,
   analytics: document.querySelector('#ns-analytics')!,
@@ -61,6 +72,7 @@ const roots: Record<Route, HTMLElement> = {
   settings: document.querySelector('#ns-settings')!,
 };
 const navLabelByRoute: Record<Route, string> = {
+  'family-connect': 'Family Connect',
   dashboard: 'Dashboard',
   records: 'Transactions',
   analytics: 'Analytics',
@@ -68,6 +80,8 @@ const navLabelByRoute: Record<Route, string> = {
   integrations: 'Google Sheets',
   settings: 'Settings',
 };
+let syncFamilyRoute: ((route: Route, tab: string | null, id: string | null) => void) | undefined;
+let canNavigate: ((route: Route) => boolean) | undefined;
 let active: Route = 'dashboard';
 let lastNonSettingsRoute: Route = 'dashboard';
 let syncShellSubpage: (() => void) | null = null;
@@ -83,7 +97,7 @@ const engine = new SpendDeskApplicationEngine('dashboard');
 
 function routeFromUrl(): Route {
   const candidate = new URL(location.href).searchParams.get('route');
-  return candidate === 'records' || candidate === 'analytics' || candidate === 'lending' || candidate === 'integrations' || candidate === 'settings' ? candidate : 'dashboard';
+  return candidate === 'records' || candidate === 'analytics' || candidate === 'lending' || candidate === 'integrations' || candidate === 'settings' || candidate === 'family-connect' ? candidate : 'dashboard';
 }
 
 function clickSource(selector: string) {
@@ -167,6 +181,7 @@ function syncBottomSignatureNav() {
 let routeMotionTimer=0;
 let restoreNativeLocation:(route:Route,sub:string|null,reset?:boolean)=>void;
 function setActive(next: Route, push = false, fromSettings = false, restoreScroll?: number, service?:string) {
+  if (canNavigate && !canNavigate(next)) return;
   const routeChanged=next!==active;
   if (routeChanged) {
     const outgoingScroll = currentRouteScroll(active);
@@ -182,7 +197,7 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
     resetRouteTransient?.(active);
     resetSalaryRouteTransient(roots[active]);
     delete roots[active].dataset.sdRouteReset;
-    if (active !== 'settings' && !(active === 'integrations' && integrationsFromSettings)) {
+    if (active !== 'family-connect' && active !== 'settings' && !(active === 'integrations' && integrationsFromSettings)) {
       lastNonSettingsRoute = active;
     }
     if (active === 'settings' && !(next === 'integrations' && fromSettings)) resetSettingsSubpages?.();
@@ -221,10 +236,18 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
   if (push) {
     const url = new URL(location.href);
     if(cleanWorkspaceBuild&&next==='dashboard')url.searchParams.delete('route');else url.searchParams.set('route', next);
-    url.searchParams.delete('sub');
+    url.searchParams.delete('request');
+    const [tab, request] = service?.split(':') ?? [];
+    if (next === 'family-connect' && tab) url.searchParams.set('sub', tab);
+    else url.searchParams.delete('sub');
+    if (next === 'family-connect' && request) url.searchParams.set('request', request);
     if (next === 'integrations' && integrationsFromSettings) url.searchParams.set('from', 'settings');
     else url.searchParams.delete('from');
-    history.pushState({ route: next, subDepth: 0, scroll: currentRouteScroll(next), fromSettings: next === 'integrations' && integrationsFromSettings }, '', url);
+    history.pushState({ route: next, fcFrom: next === 'family-connect' && routeChanged, subDepth: 0, scroll: currentRouteScroll(next), fromSettings: next === 'integrations' && integrationsFromSettings }, '', url);
+  }
+  if (routeChanged || next === 'family-connect') {
+    const params = new URL(location.href).searchParams;
+    syncFamilyRoute?.(next, params.get('sub'), params.get('request'));
   }
   syncShellSubpage?.();
   syncBottomSignatureNav();
@@ -244,7 +267,7 @@ async function start() {
     const app = new URL('app/', workspaceRoot());
     const routes = new Map<string, Route>([
       ['dashboard', 'dashboard'], ['transactions', 'records'], ['analytics', 'analytics'],
-      ['lend-borrow', 'lending'], ['integrations', 'integrations'], ['settings', 'settings'],
+      ['lend-borrow', 'lending'], ['family-connect', 'family-connect'], ['integrations', 'integrations'], ['settings', 'settings'],
     ]);
     if (entry.origin === app.origin && entry.pathname.startsWith(app.pathname)) {
       const route = routes.get(entry.pathname.slice(app.pathname.length).replace(/\/(?:index\.html)?$/, ''));
@@ -297,15 +320,16 @@ async function start() {
   let stageRemoteBase:Awaited<ReturnType<typeof loadStageWorkspace>>|undefined;
   let disposeStage: (()=>void)|undefined;
   let stageInvalidated=false;
-  let connectedAccounts: ReturnType<typeof import('./native-family-access').mountNativeFamilyAccess> | undefined;
+  let familyPage: ReturnType<typeof mountFamilyConnect> | undefined;
+  let shared: ReturnType<typeof familyWorkspace> | undefined;
+  let refreshShared: (() => void) | undefined;
+  let lastShared: string | undefined;
+  const refreshAfterAccessEnded = () => showSignatureToast(roots[active], 'Access to the shared account has ended.', false, 'warning');
   let workingInvite = false;
   let familyAvailable = FAMILY_ACCESS_ENABLED && cleanWorkspaceBuild && !productionWorkspaceBuild;
-  const openConnectedAccounts = async () => {
+  const openConnectedAccounts = async (tab?: 'incoming', id?: string) => {
     if (!stageOwner || stageInvalidated || !familyAvailable) return;
-    const { mountNativeFamilyAccess } = await import('./native-family-access');
-    if (stageInvalidated) return;
-    connectedAccounts ??= mountNativeFamilyAccess(stageOwner.id);
-    connectedAccounts.open();
+    setActive('family-connect', true, false, undefined, id ? `incoming:${id}` : tab);
   };
   const acceptNativeFamilyInvitation = async () => {
     if (workingInvite || stageInvalidated || !stageOwner || !familyAvailable || !cleanWorkspaceBuild) return;
@@ -340,7 +364,7 @@ async function start() {
     const url=new URL(location.href);url.searchParams.delete('demo');url.searchParams.delete('add');
     if(cleanWorkspaceBuild){url.pathname=new URL('app/',workspaceRoot()).pathname;url.searchParams.delete('stage');url.searchParams.delete('draft');if(url.searchParams.get('route')==='dashboard')url.searchParams.delete('route');}
     history.replaceState(history.state,'',url);
-    const invalidate=()=>{stageInvalidated=true;connectedAccounts?.dispose();autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth();};
+    const invalidate=()=>{stageInvalidated=true;familyPage?.dispose();shared?.dispose();autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth();};
     const loaded=await loadStageWorkspace(invalidate);
     if(!loaded){invalidate();return;}
     disposeStage=loaded.dispose;stageOwner=loaded.user;stageRemoteBase=loaded;
@@ -399,9 +423,15 @@ async function start() {
   } else await engine.initialize();
   const savedDateFormat=stageRemoteBase?.remote?.dateFormat;
   if(stage&&(validDateFormat(savedDateFormat)||canUseQAIntegrations(workspaceAccess)))window.__sdFormatDate=iso=>formatRecordDate(iso,validDateFormat(savedDateFormat)?savedDateFormat:'DD/MM/YYYY');
-  const dashboard = await mountDashboardRuntime({ engine, persistentShell: true });
+  shared = stageOwner && FAMILY_ACCESS_ENABLED && (familyAvailable || productionWorkspaceBuild)
+    ? familyWorkspace(engine, () => refreshShared?.(), refreshAfterAccessEnded)
+    : undefined;
+  const financialEngine = shared?.view ?? engine;
+  const permissions = () => shared?.permissions();
+  const sharedWrite = shared?.write;
+  const dashboard = await mountDashboardRuntime({ engine: financialEngine, persistentShell: true, permissions, sharedWrite });
   const records = await mountRecordsRuntime({
-    engine,
+    engine: financialEngine, permissions, sharedWrite,
     persistentShell: true,
     onContextualAdd: action => {
       setActive('dashboard', true);
@@ -409,14 +439,14 @@ async function start() {
     },
   });
   const analytics = await mountAnalyticsRuntime({
-    engine,
+    engine: financialEngine,
     persistentShell: true,
     onContextualAdd: action => {
       setActive('dashboard', true);
       dashboard.openAddAction(action);
     },
   });
-  const lending = await mountLendingRuntime({ engine, persistentShell: true });
+  const lending = await mountLendingRuntime({ engine: financialEngine, persistentShell: true });
   const integrations = await mountIntegrationsRuntime({
     engine,
     persistentShell: true,
@@ -499,6 +529,12 @@ async function start() {
     }).catch(() => undefined);
   }
   const settings = await mountSettingsRuntime({
+    familyNotifications: {
+      pending: async () => !familyAvailable || !stageOwner ? [] : (await getFamilyDirectory()).requests
+        .filter(request => request.status === 'pending' && requestSender(request) !== stageOwner?.id).map(request => request.id),
+      open: id => { if (!familyAvailable) return false; void openConnectedAccounts('incoming', id); return true; },
+      decline: async id => { await respondToFamilyRequest(id, 'decline'); },
+    },
     clearDevice: async()=>{
       const owner=stageOwner;
       if(!owner?.email||owner.email==='guest'||!workspaceSave||!journal||engine.store.getState().identity.userId!==owner.id||
@@ -547,7 +583,7 @@ async function start() {
     const fromSettings = active === 'settings' && page === 'integrations';
     setActive(page, true, fromSettings);
     if(integration==='telegram'&&page==='integrations'){window.__spendDeskIntegrationsC1?.showTelegram();const url=new URL(location.href);url.searchParams.set('sub','telegram');history.replaceState({...history.state,sub:'telegram'},'',url);}
-    if (addAction && (!stage || draft)) dashboard.openAddAction(addAction);
+    if (addAction && (permissions()?.create ?? (!stage || draft))) dashboard.openAddAction(addAction);
   });
 
   const shell = document.createElement('div');
@@ -563,7 +599,7 @@ async function start() {
     // paths are deliberately unavailable until revision-safe persistence.
     shell.addEventListener('click',event=>{
       const target=event.target as Element;
-      if(!target.closest('.sr-bell,[data-page],[data-pop="account"],[data-pop="sync"],.sd-native-header-pop,.sd-auth-stage-bar,.ns-subpage-back')&&!(draft&&target.closest('[data-pop="calendar"],[data-pop="add"]'))){event.preventDefault();event.stopImmediatePropagation();}
+      if(!target.closest('.sr-bell,[data-page],[data-pop="account"],[data-pop="sync"],.sd-native-header-pop,.sd-auth-stage-bar,.ns-subpage-back,.fc-shared-indicator')&&!(draft&&target.closest('[data-pop="calendar"],[data-pop="add"]'))){event.preventDefault();event.stopImmediatePropagation();}
     },true);
     // Sync is a status/recovery surface, not an integration menu. The QA-only
     // diagnostics are opt-in; native page actions reuse the same checked handlers.
@@ -1632,7 +1668,8 @@ async function start() {
   };
   void refreshBellBadge();
   window.addEventListener('spendreserve:notifications-changed',()=>void refreshBellBadge());
-  window.setInterval(()=>void refreshBellBadge(),60000);
+  const bellTimer = window.setInterval(()=>{ if (!document.hidden) void refreshBellBadge(); }, familyAvailable || FAMILY_ACCESS_ENABLED ? 15000 : 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshBellBadge(); });
   const compactBack = createContextBack();
   const desktopBack = createContextBack();
   headerBrand.prepend(compactBack);
@@ -1642,6 +1679,7 @@ async function start() {
   contextTitle.hidden = true;
   headerBrand.after(contextTitle);
   const subpageHistoryDepth: Record<Route, number> = {
+    'family-connect': 0,
     dashboard: 0,
     records: 0,
     analytics: 0,
@@ -1650,6 +1688,7 @@ async function start() {
     settings: 0,
   };
   let lastSubpageTitle: Record<Route, string | null> = {
+    'family-connect': null,
     dashboard: null,
     records: null,
     analytics: null,
@@ -1855,9 +1894,10 @@ async function start() {
   shell.addEventListener('click', event => {
     const target = event.target as HTMLElement;
     // Menu buttons own their own click events; do not dismiss them at shell capture.
-    if(stage && target.closest('.sd-native-header-pop,.sd-auth-stage-bar'))return;
+    if(stage && target.closest('.sd-native-header-pop,.sd-auth-stage-bar,.fc-shared-indicator'))return;
     if(bell.contains(target)){
       event.preventDefault();event.stopPropagation();
+      if (shared?.selected() && familyAvailable) { void openConnectedAccounts('incoming'); return; }
       if(active==='settings'&&window.__spendDeskSettingsC1?.snapshot().page==='inbox')return;
       setActive('settings',true);
       restoreNativeLocation('settings','inbox');
@@ -1947,22 +1987,26 @@ async function start() {
             setActive(action==='settings'?'settings':'integrations',true);
             if(!workspaceSave)showSignatureToast(roots[active],'Cloud settings are read-only in this session.',false,signatureKind('Local preview',false));
           }
-        }, familyAvailable);
+        }, familyAvailable, Boolean(stageOwner && !familyVisited(stageOwner.id)));
+        const menu = shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing)');
+        if (menu && familyPage && stageOwner) void populateSwitcher(menu, stageOwner.id);
         const account=shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing) .sd-native-profile');
         const profile=engine.store.getState().workspace?.profile;
         const name=account?.querySelector('b');const email=account?.querySelector('span');
         if(name){name.textContent=profile?.name?.trim()||'My Wallet';name.title=name.textContent;}
-        if(email){email.textContent=profile?.email||'Personal account';email.title=email.textContent;}
+        if(email){email.textContent=familyAvailable?'Personal account':profile?.email||'Personal account';email.title=email.textContent;}
       }else if (control.closest('.sd-dashboard-sidebar')) clickSource('.sd-dashboard-sidebar .profile');
       else clickSource('.sd-dashboard-header [data-pop="account"]');
     } else if (pop === 'add') {
+      if (permissions() && !permissions()?.create) return;
+      if (active === 'family-connect') setActive('dashboard', true);
       control.focus({ preventScroll: true });
       clickSource(active === 'lending' ? 'button[data-act="choose"]' : '[data-pop="add"]');
     }
   }, true);
 
   let previousRender:ReturnType<typeof engine.store.getState>|undefined;
-  const routeUpdates:Record<Route,()=>void>={dashboard:()=>dashboard.update(),records:()=>records.update(),analytics:()=>analytics.update(),lending:()=>lending.update(),settings:()=>settings.update(),integrations:()=>integrations.update()};
+  const routeUpdates:Record<Route,()=>void>={'family-connect':()=>{},dashboard:()=>dashboard.update(),records:()=>records.update(),analytics:()=>analytics.update(),lending:()=>lending.update(),settings:()=>settings.update(),integrations:()=>integrations.update()};
   const dirtyRoutes=new Set<Route>();
   let projectionFrame=0,projectionRetry=0;
   refreshRouteProjection=route=>{if(!dirtyRoutes.has(route))return;if(roots[route].querySelector('[data-sd110-exit]')){if(!projectionRetry)projectionRetry=window.setTimeout(()=>{projectionRetry=0;scheduleProjection();},240);return;}dirtyRoutes.delete(route);routeUpdates[route]();};
@@ -1981,15 +2025,134 @@ async function start() {
     scheduleProjection();
   };
 
-  if (stageOwner && productionWorkspaceBuild && FAMILY_ACCESS_ENABLED) {
-    void getFamilyAccessAvailability().then(available => {
+  const personalMember = (): FamilyMember => ({ id: stageOwner!.id, name: engine.store.getState().workspace?.profile.name || 'Personal account' });
+  const selectFamilyWorkspace = async (member: FamilyMember) => {
+    if (stageInvalidated || !stageOwner || !shared) return;
+    const previous = shared.selected()?.id;
+    await shared.select(member);
+    if (stageInvalidated) return;
+    if (active === 'family-connect' || active === 'settings' || active === 'integrations' || active === 'lending' && !permissions()?.lending) {
+      setActive('dashboard', true, false, 0);
+    } else if (previous !== shared.selected()?.id) {
+      routeScroller(active)?.scrollTo({ top: 0 });
+    }
+  };
+  const visitKey = (id: string) => 'sr-family-visited:' + id;
+  const familyVisited = (id: string) => {
+    try { return localStorage.getItem(visitKey(id)) === '1'; } catch { return false; }
+  };
+  const indicator = document.createElement('div');
+  indicator.className = 'fc-shared-indicator fc-theme';
+  indicator.hidden = true;
+  const indicatorLabel = document.createElement('span');
+  indicatorLabel.setAttribute('role', 'status');
+  const returnToPersonal = document.createElement('button');
+  returnToPersonal.type = 'button';
+  returnToPersonal.textContent = 'Return to personal';
+  returnToPersonal.onclick = () => void selectFamilyWorkspace(personalMember()).catch(error =>
+    showSignatureToast(roots[active], error instanceof Error ? error.message : 'Could not switch account.', false, 'warning'));
+  indicator.append(indicatorLabel, returnToPersonal);
+  shell.append(indicator);
+  const applySharedControls = (grants?: FamilyPermissions) => {
+    const state = document.documentElement.dataset;
+    for (const key of ['create', 'edit', 'delete', 'lending'] as const) state[`fc${key[0].toUpperCase()}${key.slice(1)}`] = grants?.[key] ? 'yes' : 'no';
+  };
+  refreshShared = () => {
+    const member = shared?.selected();
+    const grants = permissions();
+    indicator.hidden = !member;
+    indicatorLabel.textContent = member ? `${member.name} · Shared account · ${permissionSummary(grants)}` : '';
+    document.documentElement.classList.toggle('fc-shared', Boolean(member));
+    applySharedControls(grants);
+    if (lastShared !== member?.id) {
+      lastShared = member?.id;
+      // Close every detail, selection and form before changing the visible ledger.
+      for (const route of ['dashboard', 'records', 'analytics', 'lending'] as const) {
+        resetRouteTransient?.(route);
+        dismissActivePopovers(roots[route]);
+        routeScroller(route)?.scrollTo({ top: 0 });
+      }
+      resetWorkspaceDate();
+      for (const runtime of [dashboard, records, analytics, lending]) runtime.resetAccountView?.();
+      const format = shared?.dateFormat() ?? savedDateFormat;
+      window.__sdFormatDate = validDateFormat(format) ? iso => formatRecordDate(iso, format) : undefined;
+    }
+    if (member && active === 'lending' && !grants?.lending) setActive('dashboard', true);
+    for (const route of ['dashboard', 'records', 'analytics', 'lending'] as const) dirtyRoutes.add(route);
+    refreshRouteProjection?.(active);
+    scheduleProjection();
+  };
+  const populateSwitcher = async (menu: HTMLElement, actorId: string) => {
+    try {
+      const members = (await familyPage?.members() ?? []).filter(member => member.mine?.permissions.read);
+      if (!members.length || !menu.isConnected || menu.classList.contains('is-closing') || stageInvalidated) return;
+      const list = document.createElement('section');
+      list.className = 'fc-profile-switch';
+      const heading = document.createElement('p');
+      heading.textContent = 'Switch account';
+      list.append(heading);
+      [personalMember(), ...members].forEach((member, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        const avatar = document.createElement('span');
+        avatar.className = 'fc-avatar fc-avatar-' + (index % 3);
+        avatar.textContent = member.name.trim().slice(0, 1).toUpperCase();
+        avatar.setAttribute('aria-hidden', 'true');
+        const copy = document.createElement('span');
+        copy.className = 'fc-switch-copy';
+        const name = document.createElement('b');
+        name.textContent = member.name;
+        const level = document.createElement('small');
+        level.textContent = member.id === actorId ? 'Personal' : permissionSummary(member.mine?.permissions);
+        copy.append(name, level);
+        button.append(avatar, copy);
+        const selected = (shared?.selected()?.id || actorId) === member.id;
+        button.setAttribute('aria-current', String(selected));
+        if (selected) {
+          const selectedMark = document.createElement('span');
+          selectedMark.className = 'fc-switch-check';
+          selectedMark.textContent = '✓';
+          button.append(selectedMark);
+        }
+        button.onclick = () => {
+          closeSharedHeaderPopovers(roots[active]);
+          void selectFamilyWorkspace(member).catch(error => showSignatureToast(roots[active], error instanceof Error ? error.message : 'Could not switch account.', false, 'warning'));
+        };
+        list.append(button);
+      });
+      menu.querySelector('.sd-native-rule')?.after(list);
+    } catch { /* A temporary network error leaves the regular profile actions available. */ }
+  };
+  const initializeFamily = async () => {
+    if (stageOwner && productionWorkspaceBuild && FAMILY_ACCESS_ENABLED) {
+      familyAvailable = await getFamilyAccessAvailability();
+    }
+    if (familyAvailable && stageOwner) {
+      const { mountFamilyConnect } = await import('./family-connect-page');
       if (stageInvalidated) return;
-      familyAvailable = available;
-      return acceptNativeFamilyInvitation();
-    });
-  } else {
-    void acceptNativeFamilyInvitation();
-  }
+      familyPage = mountFamilyConnect(familyRoute, {
+        actorId: stageOwner.id, actorName: personalMember().name, actorEmail: stageOwner.email,
+        back: () => history.state?.route === 'family-connect' && history.state?.fcFrom ? history.back() : setActive(lastNonSettingsRoute, true),
+        switchAccount: selectFamilyWorkspace, selected: () => shared?.selected()?.id,
+        visited: () => { try { localStorage.setItem(visitKey(stageOwner!.id), '1'); } catch {} },
+      });
+      syncFamilyRoute = (route, tab, id) => familyPage?.show(route === 'family-connect', tab === 'incoming' ? 'incoming' : 'overview', id || undefined);
+    }
+    await acceptNativeFamilyInvitation();
+  };
+  if (routeFromUrl() === 'family-connect') await initializeFamily();
+  else void initializeFamily().catch(error => console.warn('Family Connect unavailable.', error));
+  canNavigate = route => {
+    if (route === 'family-connect') return familyAvailable;
+    if (shared?.selected() && (route === 'settings' || route === 'integrations' || route === 'lending' && !permissions()?.lending)) {
+      showSignatureToast(roots[active], route === 'lending' ? 'Lending access has not been granted.' : 'Return to your personal account to manage settings and integrations.', false, 'info');
+      return false;
+    }
+    return true;
+  };
+  const familyWatch = window.setInterval(() => {
+    if (!stageInvalidated && !document.hidden) void shared?.refresh(document.documentElement.classList.contains('sd-shell-modal-active'));
+  }, 4000);
   const unsubscribe = engine.store.subscribe(updateAll);
   restoreNativeLocation=(route:Route,sub:string|null,reset=false)=>{
     if(reset)subpageHistoryDepth.integrations=0;
@@ -2008,7 +2171,7 @@ async function start() {
     }
     queueMicrotask(()=>{suppressSubpageHistory=false;renderSubpageHeader();});
   };
-  const initialRoute=routeFromUrl(),initialSub=new URL(location.href).searchParams.get('sub');
+  const initialRoute=routeFromUrl()==='family-connect'&&!familyAvailable?'dashboard':routeFromUrl(),initialSub=new URL(location.href).searchParams.get('sub');
   setActive(initialRoute);restoreNativeLocation(initialRoute,initialSub);
   if(initialRoute==='integrations'||initialRoute==='settings'){
     const key=lastSubpageTitle[initialRoute],url=new URL(location.href);
@@ -2028,6 +2191,7 @@ async function start() {
     const targetDepth = Number(state?.subDepth ?? 0);
     integrationsFromSettings = nextRoute === 'integrations' && Boolean(state?.fromSettings || new URL(location.href).searchParams.get('from') === 'settings');
     const sub=new URL(location.href).searchParams.get('sub');
+    if (canNavigate && !canNavigate(nextRoute)) { setActive('dashboard', true); return; }
     setActive(nextRoute,false,integrationsFromSettings,Number(state?.scroll??0));
     if(nextRoute==='settings'||nextRoute==='integrations'){subpageHistoryDepth[nextRoute]=targetDepth;restoreNativeLocation(nextRoute,sub);refreshRouteStatus?.(nextRoute);}
   };
@@ -2078,7 +2242,7 @@ async function start() {
     dockObserver.disconnect();
     window.removeEventListener('popstate', onPopState);
     registerPersistentShellNavigator(null);
-    connectedAccounts?.dispose();unsubscribe();cancelAnimationFrame(projectionFrame);window.clearTimeout(projectionRetry);document.removeEventListener('sd-modal-exit-complete',onModalExitComplete);window.clearTimeout(routeMotionTimer);refreshRouteProjection=null;
+    window.clearInterval(bellTimer);window.clearInterval(familyWatch);familyPage?.dispose();shared?.dispose();unsubscribe();cancelAnimationFrame(projectionFrame);window.clearTimeout(projectionRetry);document.removeEventListener('sd-modal-exit-complete',onModalExitComplete);window.clearTimeout(routeMotionTimer);refreshRouteProjection=null;
     themeObserver.disconnect();
     modalObserver.disconnect();cancelAnimationFrame(modalFrame);document.removeEventListener('close',scheduleModalChrome,true);
     Object.values(roots).forEach(root => {

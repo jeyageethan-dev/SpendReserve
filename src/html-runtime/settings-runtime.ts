@@ -48,6 +48,11 @@ function installSettingsBottomNavigation(root: HTMLElement): void {
 }
 
 export type SettingsRuntimeOptions = {
+  familyNotifications?: {
+    pending: () => Promise<string[]>;
+    open: (request?: string) => boolean;
+    decline: (request: string) => Promise<void>;
+  };
   engine?: SpendDeskApplicationEngine;
   persistentShell?: boolean;
   stageMode?: boolean;
@@ -248,7 +253,8 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     const userId=engine.store.getState().identity.userId;
     if(inbox&&!inbox.dataset.ready&&userId){
       inbox.dataset.ready='yes';
-      void listNotificationLogs(userId).then(result=>{
+      void Promise.all([listNotificationLogs(userId), options.familyNotifications?.pending().catch(() => []) ?? []]).then(([result, pendingFamily])=>{
+        const pendingRequests = new Set(pendingFamily);
         const rows = result.rows;
         if(!inbox.isConnected||abort.signal.aborted||userId!==engine.store.getState().identity.userId)return;
         const key = 'sr-notifications:' + userId;
@@ -338,6 +344,24 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             caption.textContent = detail;
             const time=document.createElement('time'); time.dateTime=date.toISOString(); time.textContent=date.toLocaleString([], {hour:'numeric',minute:'2-digit'});
             item.append(entry,caption,time);
+            if (row.url?.startsWith('?route=family-connect')) {
+              const id = new URLSearchParams(row.url).get('request');
+              if (id && pendingRequests.has(id) && options.familyNotifications) {
+                const actions = document.createElement('div');
+                actions.className = 'fc-history-actions fc-theme';
+                const accept = button('Accept', () => { if (options.familyNotifications?.open(id)) mark(); });
+                const decline = button('Decline', () => {
+                  decline.disabled = true;
+                  void options.familyNotifications?.decline(id).then(() => {
+                    pendingRequests.delete(id); mark(); render();
+                  }).catch(() => { decline.disabled = false; showSharedToast(root, 'Could not decline. Try again.', false); });
+                });
+                actions.append(accept, decline);
+                item.append(actions);
+              } else if (!id) {
+                item.append(button('Family Connect', () => { if (options.familyNotifications?.open()) mark(); }));
+              }
+            }
             if (title === 'Backup failed') item.append(button('Review backup', () => {
               mark(); bridge.restorePage('data');
             }));

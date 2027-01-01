@@ -1,0 +1,199 @@
+"""Serve the production bundle and forward every authenticated call to loopback."""
+import json
+from uuid import uuid4
+import mimetypes
+import os
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import unquote, urlsplit
+from urllib.request import Request, urlopen
+
+from playwright.sync_api import expect, sync_playwright
+
+site = 'https://jeyageethan-dev.github.io'
+app = site + '/SpendReserve/app/'
+api = 'https://nlomzcogrzaejbwnhmjx.supabase.co'
+local = 'http://127.0.0.1:55120'
+fixture = json.loads(Path(os.environ['UI_FIXTURE_PATH']).read_text())
+artifact = Path(os.environ['FC13_DIST']).resolve()
+evidence = Path(os.environ['FC13_EVIDENCE']).resolve()
+anon = os.environ['ANON_KEY']
+cors = {'Access-Control-Allow-Origin': site, 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json'}
+
+
+def api_request(actor, action, **fields):
+    request = Request(local + '/functions/v1/family-access',
+                      data=json.dumps(dict(action=action, **fields)).encode(),
+                      headers={'apikey': anon, 'Authorization': 'Bearer ' + fixture[actor]['access_token'], 'Content-Type': 'application/json'})
+    with urlopen(request, timeout=5) as response:
+        return json.load(response)
+
+
+def intercept(route):
+    request = route.request
+    url = urlsplit(request.url)
+    if request.url.startswith(site + '/SpendReserve/'):
+        path = artifact / unquote(url.path.removeprefix('/SpendReserve/'))
+        if path.is_dir():
+            path /= 'index.html'
+        if path.is_file() and path.resolve().is_relative_to(artifact):
+            route.fulfill(path=path, content_type=mimetypes.guess_type(path)[0] or 'application/octet-stream')
+        else:
+            route.fulfill(status=404, body='')
+    elif request.url.startswith(api + '/'):
+        if request.method == 'OPTIONS':
+            route.fulfill(status=204, headers=cors)
+            return
+        if url.path.startswith('/functions/v1/') and url.path != '/functions/v1/family-access':
+            route.fulfill(status=404, headers=cors, body='{}')
+            return
+        headers = {k: v for k, v in request.headers.items() if k.lower() in ('authorization', 'content-type', 'prefer', 'range')}
+        upstream = Request(local + url.path + ('?' + url.query if url.query else ''), data=request.post_data_buffer,
+                           method=request.method, headers={**headers, 'apikey': anon})
+        try:
+            with urlopen(upstream, timeout=6) as response:
+                route.fulfill(status=response.status, headers={**cors, **dict(response.headers.items())}, body=response.read())
+        except HTTPError as error:
+            route.fulfill(status=error.code, headers=cors, body=error.read())
+    else:
+        route.abort()
+
+
+def create_onboarding_fixture():
+    email = 'fc13-onboarding-' + uuid4().hex + '@example.test'
+    password = uuid4().hex + 'aB1!'
+    data = {'email': email, 'password': password}
+    service = os.environ['SERVICE_ROLE_KEY']
+    with urlopen(Request(local + '/auth/v1/admin/users', data=json.dumps({
+            **data, 'email_confirm': True, 'user_metadata': {'full_name': 'FC13 onboarding'},
+    }).encode(), headers={'apikey': service, 'Authorization': 'Bearer ' + service, 'Content-Type': 'application/json'}), timeout=5):
+        pass
+    with urlopen(Request(local + '/auth/v1/token?grant_type=password', data=json.dumps(data).encode(),
+                         headers={'apikey': anon, 'Content-Type': 'application/json'}), timeout=5) as response:
+        fixture['onboarding'] = json.load(response)
+
+
+def page_for(browser, actor, width, height, theme):
+    context = browser.new_context(viewport={'width': width, 'height': height}, color_scheme=theme, service_workers='block')
+    context.route('**/*', intercept)
+    context.add_init_script(f"""localStorage.setItem('sb-nlomzcogrzaejbwnhmjx-auth-token', {json.dumps(json.dumps(fixture[actor]))});
+      localStorage.setItem('spenddesk_theme', {json.dumps(theme)});""")
+    page = context.new_page()
+    page.set_default_timeout(10000)
+    return context, page
+
+
+def profile(page):
+    page.locator('#native-shell [data-pop="account"]:visible').first.click()
+
+
+def capture(page, name):
+    toast = page.locator('.sd109-toast').filter(has_text='Unable to verify Google connection')
+    if toast.is_visible():
+        toast.get_by_role('button', name='Dismiss notification').click()
+        expect(toast).to_be_hidden()
+    page.screenshot(path=evidence / (name + '.png'), animations='disabled')
+
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get('FC12_CHROMIUM_EXECUTABLE'))
+    create_onboarding_fixture()
+    context, page = page_for(browser, 'onboarding', 390, 900, 'light')
+    page.goto(app + '?route=family-connect', wait_until='networkidle')
+    expect(page.get_by_role('heading', name='Manage together, stay separate.')).to_be_visible()
+    capture(page, 'mobile-onboarding')
+    page.get_by_role('button', name='Connect an account').click()
+    expect(page.get_by_role('dialog', name='Connect account')).to_be_visible()
+    capture(page, 'mobile-connect')
+    context.close()
+    print('PASS first-visit onboarding and mobile connect sheet')
+
+    view = {'read': True, 'create': False, 'edit': False, 'delete': False}
+    api_request('onboarding', 'send_request', email=fixture['member']['user']['email'], direction='access', permissions=view)
+    context, page = page_for(browser, 'member', 1400, 1040, 'light')
+    errors = []
+    documents = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('request', lambda request: documents.append(request.url) if request.resource_type == 'document' else None)
+    page.goto(app, wait_until='networkidle')
+    expect(page.locator('html')).to_have_attribute('data-native-shell-ready', 'true')
+    expect(page.locator('#ns-dashboard').get_by_text('FC12 member cash', exact=True)).to_be_visible()
+    page.get_by_role('button', name='Notification history', exact=False).click()
+    inbox = page.locator('#sr-inbox')
+    expect(inbox.get_by_role('button', name='Accept', exact=True).first).to_be_visible()
+    capture(page, 'desktop-notification')
+    page.evaluate('history.back()')
+    expect(page.locator('#ns-dashboard')).to_be_visible()
+    profile(page)
+    expect(page.get_by_text('New', exact=True)).to_be_visible()
+    capture(page, 'desktop-profile')
+    page.get_by_role('button', name='Family Connect').click()
+    family = page.locator('#ns-family-connect')
+    expect(family.get_by_role('heading', name='Connected accounts')).to_be_visible()
+    expect(family.get_by_role('button', name='Switch account')).to_be_visible()
+    expect(page.locator('dialog[open]')).to_have_count(0)
+    capture(page, 'desktop-light')
+    family.get_by_role('button', name='Connection request', exact=False).click()
+    expect(family.get_by_role('button', name='Accept', exact=True).first).to_be_visible()
+    capture(page, 'desktop-incoming')
+    family.get_by_role('button', name='Back', exact=True).click()
+    family.get_by_role('button', name='Connect', exact=True).click()
+    dialog = page.get_by_role('dialog', name='Connect account')
+    expect(dialog.get_by_role('button', name='Continue request')).to_be_disabled()
+    expect(dialog.get_by_role('radio', name='Access another account')).to_be_checked()
+    capture(page, 'desktop-connect')
+    dialog.get_by_role('radio', name='Share my account').check()
+    dialog.get_by_role('textbox').fill(fixture['owner']['user']['email'])
+    dialog.get_by_role('button', name='Continue invitation').click()
+    expect(dialog.get_by_role('radio', name='View only')).to_be_checked()
+    dialog.get_by_role('radio', name='View & manage').check()
+    expect(dialog.get_by_role('switch', name='Delete transactions')).to_have_count(0)
+    capture(page, 'desktop-permissions')
+    page.keyboard.press('Escape')
+    family.get_by_role('button', name='Switch account').click()
+    expect(page.locator('#ns-dashboard').get_by_text('FC12 owner cash', exact=True)).to_be_visible()
+    expect(page.locator('#ns-dashboard').get_by_text('FC12 member cash', exact=True)).to_have_count(0)
+    expect(page.locator('.fc-shared-indicator')).to_contain_text('Shared account')
+    page.locator('#ns-dashboard button[data-dialog="Expense"]:visible').first.click()
+    page.locator('#ns-dashboard #sd5amount').fill('17.50')
+    expense_note = 'FC13 expense ' + uuid4().hex[:8]
+    page.locator('#ns-dashboard #sd5desc').fill(expense_note)
+    with page.expect_response(lambda response: response.request.method == 'POST' and
+                              response.url.endswith('/functions/v1/family-access') and
+                              response.request.post_data_json.get('action') == 'delegated_transaction') as save:
+        page.locator('#ns-dashboard .c1x-sheet button[data-act="save"]').click()
+    assert save.value.status == 200, save.value.text()
+    expect(page.locator('#ns-dashboard').get_by_text(expense_note, exact=True)).to_be_visible()
+    page.locator('#native-shell [data-page="Transactions"]:visible').first.click()
+    expect(page.locator('#ns-records')).to_be_visible()
+    expect(page.locator('#ns-records').get_by_text('FC12 owner cash', exact=True)).to_be_visible()
+    page.locator('#native-shell [data-page="Analytics"]:visible').first.click()
+    expect(page.locator('#ns-analytics')).to_be_visible()
+    page.get_by_role('button', name='Return to personal').click()
+    page.locator('#native-shell [data-page="Dashboard"]:visible').first.click()
+    expect(page.locator('#ns-dashboard').get_by_text('FC12 member cash', exact=True)).to_be_visible()
+    assert not page.locator('#ns-dashboard').get_by_text(expense_note, exact=True).count()
+    assert len(documents) == 1, documents
+    assert not errors, errors
+    context.close()
+    print('PASS desktop page, profile badge, dialog, presets, cross-view switching and single document')
+
+    for name, width, height, theme in [('mobile-dark', 390, 844, 'dark'), ('tablet-light', 820, 1080, 'light')]:
+        context, page = page_for(browser, 'member', width, height, theme)
+        page.goto(app + '?route=family-connect', wait_until='networkidle')
+        expect(page.get_by_role('heading', name='Connected accounts')).to_be_visible()
+        capture(page, name)
+        assert page.locator('.fc-workspace').evaluate('(e) => e.scrollWidth <= e.clientWidth'), 'Horizontal overflow'
+        assert page.locator('#ns-family-connect').evaluate('(e) => getComputedStyle(e).backgroundColor') == ('rgb(5, 5, 6)' if theme == 'dark' else 'rgb(227, 233, 229)')
+        context.close()
+        print(f'PASS {name} theme, direct route and layout')
+    context, page = page_for(browser, 'owner', 1400, 1040, 'light')
+    page.goto(app + '?route=family-connect', wait_until='networkidle')
+    page.get_by_role('button', name='Manage FC12 member', exact=True).first.click()
+    expect(page.get_by_role('heading', name='Account access')).to_be_visible()
+    expect(page.get_by_role('switch', name='View financial records')).to_be_checked()
+    expect(page.get_by_role('button', name='Save permissions')).to_be_visible()
+    capture(page, 'desktop-member-access')
+    context.close()
+    print('PASS owner member details and permission toggles')
+    browser.close()

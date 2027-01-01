@@ -6,6 +6,8 @@ import './records-refinements.css';
 import { finishModalExit } from './interaction-motion';
 import { commitRecordsM15, patchM15Rows } from './records-dom';
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
+import type { FamilyPermissions } from '../lib/familyAccess';
+import type { FamilyWrite } from './family-workspace';
 import type { Transaction } from '../types/finance';
 import { isCarryForwardTransaction, getLocalDateString, getPresetRange } from '../lib/calculations';
 import { SpendDeskApplicationEngine } from './application-engine';
@@ -20,6 +22,7 @@ type RecordsBridge = {
   getRows(): SourceRow[];
   replaceRows(rows: SourceRow[], resolvePeriod?: (period: string) => [string, string] | undefined): void;
   getDateRange(): { start: string; end: string };
+  resetAccountView?(): void;
   setDateRange(range: { start: string; end: string }): void;
   getSelected(): number[];
   startSelection(id?: number): void;
@@ -65,9 +68,11 @@ const fromSource = (row: SourceRow): Omit<Transaction, 'id' | 'createdAt'> => {
 export type RecordsRuntimeOptions = {
   engine?: SpendDeskApplicationEngine;
   persistentShell?: boolean;
+  permissions?: () => FamilyPermissions | undefined;
+  sharedWrite?: FamilyWrite;
   onContextualAdd?: (action: 'cash-in' | 'expense' | 'bank-sms') => void;
 };
-export type RecordsRuntimeHandle = { dispose(): void; update(): void; setWorkspaceDate(date:string):void; resetTransient(): void };
+export type RecordsRuntimeHandle = { dispose(): void; update(): void; resetAccountView?(): void; setWorkspaceDate(date:string):void; resetTransient(): void };
 
 export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): Promise<RecordsRuntimeHandle> {
   const bridge = runtime.__spendDeskRecordsM15;
@@ -187,7 +192,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
   installSharedNativePrecision(root);
   setDevice(); setTheme(); sync(); decorateCompletedNavigation(root); decorateHeader();
 
-  document.addEventListener('click', (event) => {
+  document.addEventListener('click', async (event) => {
     const target = event.target as HTMLElement;
     if (!root.contains(target)) {
       if (!target.closest('#native-shell')) closeHeaderPopover();
@@ -223,8 +228,15 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
         title: ids.length === 1 ? 'Delete transaction?' : `Delete ${ids.length} transactions?`,
         identity: ids.length === 1 ? (() => {const item = engine.store.getState().workspace?.transactions.find(t=>t.id===ids[0]); return item ? `${item.notes.trim() || item.category} · Rs ${item.amount.toLocaleString('en-LK')}` : undefined;})() : undefined,
         message: canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.', confirmLabel: 'Delete', destructive: true,
-        onConfirm: () => {
-          try { deleteTransactionsWithUndo(engine,root,ids); closeCommittedRecord();  }
+        onConfirm: async () => {
+          try {
+            if (options.permissions?.()) {
+              if (ids.length !== 1) throw Error('Delete shared transactions one at a time.');
+              await options.sharedWrite?.('delete', undefined, ids[0]);
+              notify('Transaction deleted');
+            } else deleteTransactionsWithUndo(engine,root,ids);
+            closeCommittedRecord();
+          }
           catch (error) { notify(error instanceof Error ? error.message : 'Delete failed', false); }
         },
       });
@@ -252,14 +264,22 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
         if (error) error.textContent = 'Enter a valid name, amount and category.';
         return;
       }
-      try {engine.transactions.update(current.id, {
+      if (button.disabled) return;
+      button.disabled = true;
+      try { const draft: Partial<Transaction> = {
         date: current.date, time: current.time,
         type: current.type === 'cash_added' ? 'cash_added' : payment === 'Card' ? 'card_expense' : 'cash_expense',
         amount, paymentMethod: payment, category, notes: name,
         receiptImage: current.receiptImage, receiptMetadata: current.receiptMetadata,
         ...(salaryPreview(engine)?{salarySource:current.type==='cash_added'?(readSource(root)==='Salary'?'Salary' as const:undefined):salaryEnabled(engine)?readSource(root):undefined,salaryCashAmount:current.type==='cash_added'?readSalarySplit(root):undefined,salaryMovement:current.salaryMovement==='external'&&payment==='Cash'?'external' as const:undefined}:{}),
-      });
-      closeCommittedRecord(); notify(engine.workspace.isStageWorkspace()?'Changes saved on device':'Transaction updated');}catch(e){notify((e as Error).message,false);}
+      };
+      const delegated = options.permissions?.();
+      if (delegated) {
+        if (!await options.sharedWrite?.('edit', draft, current.id)) return;
+      } else engine.transactions.update(current.id, draft as Parameters<typeof engine.transactions.update>[1]);
+      closeCommittedRecord();
+      notify(!delegated&&engine.workspace.isStageWorkspace()?'Changes saved on device':'Transaction updated');
+      }catch(e){notify((e as Error).message,false);}finally{button.disabled=false;}
       return;
     }
     if (data.reset !== undefined) {
@@ -305,7 +325,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
   const navigationObserver=new MutationObserver(()=>{if(options.persistentShell&&!root.closest('.ns-route.is-active'))return;if(navigationFrame)return;navigationFrame=requestAnimationFrame(()=>{navigationFrame=0;decorateCompletedNavigation(root);decorateSelectionBar();decorateSalaryDetail();const main=root.querySelector<HTMLElement>('.workspace-inner');if(main)sourceFilter(main,engine,salaryFilter,v=>{if(salaryFilter!==v){salaryFilter=v;sync();}});});});navigationObserver.observe(root,{childList:true,subtree:true});decorateSelectionBar();
   const dispose=()=>{abort.abort();delete closeMotionRoot.__sdRecordsCloseMotion;navigationObserver.disconnect();cancelAnimationFrame(navigationFrame);if(ownsEngine)void engine.dispose();};
   if(!options.persistentShell)window.addEventListener('pagehide',dispose,{once:true});root.dataset.runtimeReady='true';root.dataset.runtimeRenderer='native-html';
-  return {dispose,update:sync,setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();},resetTransient:()=>{if(bridge.getDetail()!==null||bridge.getSelected().length||root.querySelector('.app.open,.management,.modal'))bridge.closeTransient();closeHeaderPopover();}};
+  return {dispose,update:sync,resetAccountView:()=>{salaryFilter='All';idByEngineId.clear();projectionSignature='';bridge.resetAccountView?.();sync();},setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();},resetTransient:()=>{if(bridge.getDetail()!==null||bridge.getSelected().length||root.querySelector('.app.open,.management,.modal'))bridge.closeTransient();closeHeaderPopover();}};
 }
 
 if(!document.documentElement.dataset.nativeShellPreview)void mountRecordsRuntime().catch(error => {

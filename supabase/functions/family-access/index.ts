@@ -37,18 +37,36 @@ const permissionDefaults = {
   delete: false,
   manage_connections: false,
   dashboard: false,
+  lending: false,
   notifications: false,
   combined_reporting: false,
 };
 
 const isId = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
+function displayName(user: { user_metadata?: Record<string, unknown> }) {
+  const value = user.user_metadata?.full_name || user.user_metadata?.name;
+  return typeof value === 'string' ? value.trim().slice(0, 80) : '';
+}
+
+function selectedPermissions(value: unknown, existing = false) {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const toggles = { read: raw.read === true, create: raw.create === true, edit: raw.edit === true, delete: raw.delete === true, lending: raw.lending === true };
+  if (!toggles.read) toggles.create = toggles.edit = toggles.delete = toggles.lending = false;
+  return existing ? toggles : { ...permissionDefaults, ...toggles };
+}
+
 function projectWorkspace(workspace: Record<string, unknown>) {
+  const visible = (rows: unknown, removed: unknown) => {
+    const deleted = new Set(Array.isArray(removed) ? removed : []);
+    return Array.isArray(rows) ? rows.filter(row => row && !deleted.has(row.id)) : [];
+  };
   const profile = workspace.profile as { name?: string } | undefined;
   return {
     version: workspace.version, updatedAt: workspace.updatedAt,
-    transactions: Array.isArray(workspace.transactions) ? workspace.transactions : [],
-    lendItems: Array.isArray(workspace.lendItems) ? workspace.lendItems : [],
+    transactions: visible(workspace.transactions, workspace.deletedTxIds),
+    lendItems: visible(workspace.lendItems, workspace.deletedLendIds),
     categories: Array.isArray(workspace.categories) ? workspace.categories : [],
     budgetConfig: workspace.budgetConfig || null, currency: workspace.currency || 'LKR',
     dateFormat: workspace.dateFormat || 'DD/MM/YYYY', profile: { name: profile?.name || '' },
@@ -85,6 +103,82 @@ Deno.serve(async (req) => {
       }
       return '';
     };
+
+    if (action === 'directory') {
+      const [connections, requests, outbox] = await Promise.all([
+        admin.from('family_connections')
+          .select('id,owner_id,member_id,status,relationship_label,display_name,permissions,accepted_at,created_at,updated_at')
+          .or(`owner_id.eq.${user.id},member_id.eq.${user.id}`).order('created_at', { ascending: false }),
+        admin.from('family_connection_requests')
+          .select('id,requester_id,owner_id,direction,status,requested_permissions,created_at,updated_at')
+          .or(`owner_id.eq.${user.id},requester_id.eq.${user.id}`).order('created_at', { ascending: false }),
+        admin.rpc('fc13_outbox', { p_actor: user.id }),
+      ]);
+      if (connections.error || requests.error || outbox.error) throw connections.error || requests.error || outbox.error;
+      const visibleConnections = (connections.data || []).filter(row => allowed(row.owner_id) && allowed(row.member_id));
+      const visibleRequests = (requests.data || []).filter(row => allowed(row.owner_id) && allowed(row.requester_id)
+        && (row.direction === null || (row.direction === 'share' ? row.owner_id : row.requester_id) !== user.id));
+      const people = new Set([
+        ...visibleConnections.map(row => row.owner_id === user.id ? row.member_id : row.owner_id),
+        ...visibleRequests.filter(row => !(row.direction === 'share' ? row.owner_id === user.id : row.requester_id === user.id)
+          || row.status === 'approved' || row.status === 'declined')
+          .map(row => row.owner_id === user.id ? row.requester_id : row.owner_id),
+      ]);
+      const names: Record<string, string> = {};
+      const nameFor = async (id: string) => {
+        const { data } = await admin.from('user_workspaces').select('name:workspace->profile->>name').eq('user_id', id).maybeSingle();
+        if (typeof data?.name === 'string' && data.name.trim()) return data.name.trim().slice(0, 80);
+        const result = await admin.auth.admin.getUserById(id);
+        return result.data.user ? displayName(result.data.user) : '';
+      };
+      await Promise.all([...people].map(async id => { names[id] = await nameFor(id); }));
+      return json({ connections: visibleConnections, requests: visibleRequests, sent: outbox.data || [], names });
+    }
+
+    if (['send_request', 'respond_request', 'update_permissions'].includes(action)) {
+      const direction = body.direction === 'access' || body.direction === 'share' ? body.direction : null;
+      const id = action === 'update_permissions' ? body.connection_id : body.request_id;
+      let owner: string | null = null;
+      let member: string | null = null;
+      let email: string | null = null;
+      let operation = 'permissions';
+      if (action === 'send_request') {
+        email = cleanEmail(body.email);
+        if (!direction || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === cleanEmail(user.email)) {
+          return json({ error: 'Enter a different account’s registered email address.' }, 400);
+        }
+        let target = pilot ? await pilotUserForEmail(email) : '';
+        if (!pilot) {
+          for (let page = 1;; page++) {
+            const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+            if (error) throw error;
+            target = data.users.find(candidate => candidate.email_confirmed_at && cleanEmail(candidate.email) === email)?.id || '';
+            if (target || data.users.length < 1000) break;
+          }
+        }
+        if (target && allowed(target)) {
+          owner = direction === 'share' ? user.id : target;
+          member = direction === 'share' ? target : user.id;
+        }
+        operation = 'send';
+      } else if (typeof id !== 'string' || !isId(id)) {
+        return json({ error: 'A valid request or connection is required.' }, 400);
+      } else if (action === 'respond_request') {
+        if (!['approve', 'decline', 'cancel'].includes(body.decision)) return json({ error: 'Choose a valid response.' }, 400);
+        operation = body.decision;
+      }
+      const permissions = selectedPermissions(body.permissions, operation === 'permissions');
+      const { data, error } = await admin.rpc('fc13_family_action', {
+        p_actor: user.id, p_action: operation, p_id: id || null, p_owner: owner, p_member: member,
+        p_permissions: permissions, p_direction: direction, p_pilot: isFamilyProductionBackend(backendUrl),
+        p_actor_name: displayName(user), p_email: email,
+      });
+      if (error) throw error;
+      if (data === 'FORBIDDEN') return json({ error: 'This change requires permission from the account owner or request participant.' }, 403);
+      if (data === 'CONFLICT') return json({ error: 'There is already a connection or pending request, or the request has been resolved.' }, 409);
+      if (data !== 'OK') return json({ error: 'Choose valid access permissions.' }, 400);
+      return json(operation === 'send' ? { sent: true } : { updated: true });
+    }
 
     if (action === 'list') {
       const { data, error } = await admin.from('family_connections')
@@ -196,11 +290,11 @@ Deno.serve(async (req) => {
 
     if (action === 'list_requests') {
       const { data: requests, error } = await admin.from('family_connection_requests')
-        .select('id,requester_id,owner_id,status,requested_permissions,message,decided_by,decided_at,created_at,updated_at')
+        .select('*')
         .or(`owner_id.eq.${user.id},requester_id.eq.${user.id}`)
         .order('created_at', { ascending: false });
       if (error) throw error;
-      return json({ requests: (requests || []).filter(row => allowed(row.owner_id) && allowed(row.requester_id)) });
+      return json({ requests: (requests || []).filter(row => row.direction == null && allowed(row.owner_id) && allowed(row.requester_id)) });
     }
 
     if (action === 'decide_request') {
@@ -208,10 +302,10 @@ Deno.serve(async (req) => {
       const decision = body.decision === 'approve' ? 'approve' : body.decision === 'decline' ? 'decline' : '';
       if (!requestId || !decision) return json({ error: 'Request id and decision are required.' }, 400);
       const { data: request, error: requestError } = await admin.from('family_connection_requests')
-        .select('id,requester_id,owner_id,status,requested_permissions')
+        .select('*')
         .eq('id', requestId).maybeSingle();
       if (requestError) throw requestError;
-      if (!request || request.owner_id !== user.id || !allowed(request.requester_id)) return json({ error: 'Only the account owner can decide this request.' }, 403);
+      if (!request || request.direction != null || request.owner_id !== user.id || !allowed(request.requester_id)) return json({ error: 'Only the account owner can decide this request.' }, 403);
       if (request.status !== 'pending') return json({ error: 'This request has already been decided.' }, 409);
 
       const decidedAt = new Date().toISOString();
@@ -284,7 +378,7 @@ Deno.serve(async (req) => {
       }
       return json({
         owner_id: ownerId, operation, duplicate: data.duplicate, transaction_id: data.transaction_id,
-        updated_at: data.updated_at, permissions: data.permissions, workspace: projectWorkspace(data.workspace),
+        updated_at: data.updated_at, permissions: data.permissions, workspace: projectWorkspace(body.scope === 'native' && data.permissions?.lending !== true ? { ...data.workspace, lendItems: [] } : data.workspace),
       });
     }
 
@@ -316,7 +410,7 @@ Deno.serve(async (req) => {
         owner_id: targetOwnerId,
         updated_at: row?.updated_at || null,
         permissions: projectionPermissions,
-        workspace: projectWorkspace(workspace),
+        workspace: projectWorkspace(body.scope === 'native' && targetOwnerId !== user.id && projectionPermissions.lending !== true ? { ...workspace, lendItems: [] } : workspace),
       });
     }
 

@@ -43,7 +43,7 @@ export function closeSharedHeaderPopovers(root: HTMLElement): void {
   });
 }
 
-export function openSharedAccountMenu(root: HTMLElement, onAction: AccountHandler, showFamily = false): void {
+export function openSharedAccountMenu(root: HTMLElement, onAction: AccountHandler, showFamily = false, showFamilyBadge = false): void {
   const app = root.querySelector<HTMLElement>('.app'); if (!app) return;
   const shell = root.closest('.ns-route')
     ? root.ownerDocument.querySelector<HTMLElement>('.native-shell-root')
@@ -89,7 +89,7 @@ export function openSharedAccountMenu(root: HTMLElement, onAction: AccountHandle
     const family = document.createElement('button');
     family.type = 'button';
     family.dataset.sdAccount = 'family';
-    family.textContent = 'Family Connect';
+    family.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-15a3 3 0 0 1 0 6m5 9v-2a4 4 0 0 0-3-3.9"/></svg><span>Family Connect</span>' + (showFamilyBadge ? '<span class="fc-new">New</span>' : '');
     menu.querySelector('[data-sd-account="signout"]')?.before(family);
   }
   popoverHost.append(menu);

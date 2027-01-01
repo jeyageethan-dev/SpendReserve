@@ -117,7 +117,7 @@ export type AnalyticsRuntimeOptions = {
   persistentShell?: boolean;
   onContextualAdd?: (action: 'cash-in' | 'expense' | 'bank-sms') => void;
 };
-export type AnalyticsRuntimeHandle = { dispose(): void; update(): void };
+export type AnalyticsRuntimeHandle = { dispose(): void; update(): void; resetAccountView(): void };
 
 export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {}): Promise<AnalyticsRuntimeHandle> {
   const bridge = runtime.__spendDeskAnalyticsA8;
@@ -376,7 +376,7 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
   const dispose = () => { abort.abort(); p13Observer.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
-  return { dispose, update: sync };
+  return { dispose, update: sync, resetAccountView:()=>{salaryFilter='All';selectedBucket=-1;selectedCalendarAnchor=null;selectedPeriod='Week';bridge.setPeriod(selectedPeriod);sync();} };
 }
 
 function escapeHtml(value: string) {

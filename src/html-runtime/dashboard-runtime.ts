@@ -8,6 +8,8 @@ import { hasChangedFields } from './final-native-polish';
 import './dashboard-refinements.css';
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
 import { isCarryForwardTransaction, getLocalDateString } from '../lib/calculations';
+import type { FamilyPermissions } from '../lib/familyAccess';
+import type { FamilyWrite } from './family-workspace';
 import type { Transaction } from '../types/finance';
 import { SpendDeskApplicationEngine } from './application-engine';
 import { completedPageFor, decorateCompletedNavigation, navigateCompletedPreview, navigateToAuthentication } from './cumulative-preview';
@@ -36,8 +38,8 @@ const prettyDate = (date: string) => window.__sdFormatDate?window.__sdFormatDate
 const iconFor = (t: Transaction) => t.type === 'cash_added' ? 'In' : /transport|travel/i.test(t.category) ? 'Car' : /bill|utilit/i.test(t.category) ? 'Phone' : /food|grocer|shop/i.test(t.category) ? 'Bag' : 'Out';
 const focusable = 'button:not([disabled]),input:not([hidden]):not([disabled]),select:not([hidden]),[tabindex="0"]';
 
-export type DashboardRuntimeOptions = { engine?: SpendDeskApplicationEngine; persistentShell?: boolean };
-export type DashboardRuntimeHandle = { dispose(): void; update(): void; setWorkspaceDate(date:string):void; openAddAction(action: 'cash-in' | 'expense' | 'bank-sms'): void };
+export type DashboardRuntimeOptions = { engine?: SpendDeskApplicationEngine; persistentShell?: boolean; permissions?: () => FamilyPermissions | undefined; sharedWrite?: FamilyWrite };
+export type DashboardRuntimeHandle = { dispose(): void; update(): void; resetAccountView?(): void; setWorkspaceDate(date:string):void; openAddAction(action: 'cash-in' | 'expense' | 'bank-sms'): void };
 
 export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {}): Promise<DashboardRuntimeHandle> {
   const bridge = (window as unknown as {__spendDeskDashboardV5: Bridge}).__spendDeskDashboardV5;
@@ -366,8 +368,13 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       stop(event);const overlay=b.closest('.sd5-sheet-overlay') as (HTMLElement & {_recordRow?:HTMLElement}) | null;
       const rows=overlay ? [overlay._recordRow] : [...root.querySelectorAll<HTMLElement>('.records-enhanced .sd5-selected')];
       const ids=[...new Set(rows.flatMap(row=>row?.dataset.engineId?[row.dataset.engineId]:[]))];if(!ids.length)return;
-      openSharedConfirmation(root,{title:ids.length===1?'Delete transaction?':`Delete ${ids.length} transactions?`,identity:ids.length===1?(()=>{const t=engine.store.getState().workspace?.transactions.find(t=>t.id===ids[0]);return t?`${t.notes.trim()||t.category} · Rs ${t.amount.toLocaleString('en-LK')}`:undefined;})():undefined,message:canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.',confirmLabel:'Delete',destructive:true,onConfirm:()=>{
-        try{deleteTransactionsWithUndo(engine,root,ids);const close=()=>{overlay?.querySelector<HTMLElement>('.sd5-sheet-close')?.click();overlay?.remove();root.querySelector<HTMLElement>('[data-sd5-exit-selection]')?.click();enhanceModal();if(!options.persistentShell)sync();};if(overlay)finishModalExit(overlay as HTMLElement,close);else close();}
+      openSharedConfirmation(root,{title:ids.length===1?'Delete transaction?':`Delete ${ids.length} transactions?`,identity:ids.length===1?(()=>{const t=engine.store.getState().workspace?.transactions.find(t=>t.id===ids[0]);return t?`${t.notes.trim()||t.category} · Rs ${t.amount.toLocaleString('en-LK')}`:undefined;})():undefined,message:canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.',confirmLabel:'Delete',destructive:true,onConfirm:async()=> {
+        try{
+          if (options.permissions?.()) {
+            if (ids.length !== 1) throw Error('Delete shared transactions one at a time.');
+            await options.sharedWrite?.('delete', undefined, ids[0]);
+            notify('Transaction deleted');
+          } else deleteTransactionsWithUndo(engine,root,ids);const close=()=>{overlay?.querySelector<HTMLElement>('.sd5-sheet-close')?.click();overlay?.remove();root.querySelector<HTMLElement>('[data-sd5-exit-selection]')?.click();enhanceModal();if(!options.persistentShell)sync();};if(overlay)finishModalExit(overlay as HTMLElement,close);else close();}
         catch(error){notify(error instanceof Error?error.message:'Delete failed',false);}
       }});return;
     }
@@ -376,7 +383,14 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       const amount=$<HTMLInputElement>('#sd5amount');if(!amount)return;if(!Number.isFinite(Number(amount.value))||Number(amount.value)<=0){fieldError('#sd5amount','Enter an amount greater than zero.');return;}if(photoLoading){fieldError('#sd5receipt','Wait for the receipt to finish loading.');return;}const date=$<HTMLInputElement>('#sd5date')!;if(!/^\d{4}-\d{2}-\d{2}$/.test(date.value)){fieldError('#sd5date','Choose a transaction date.');return;}
       submitting=true;b.setAttribute('disabled','');try{const income=type()==='Cash In',pay=$<HTMLSelectElement>('#sd5payment')!.value;
         const draft={date:date.value,time:editing?engine.store.getState().workspace!.transactions.find(t=>t.id===editing)!.time:new Date().toTimeString().slice(0,5),type:income?'cash_added' as const:pay==='Card'?'card_expense' as const:'cash_expense' as const,paymentMethod:income?'Cash' as const:pay==='Card'?'Card' as const:'Cash' as const,amount:Number(amount.value),category:income?($('.sd-income-categories .c1x-cat.selected')?.dataset.category||(editing?salaryRows(engine).find(t=>t.id===editing)?.category:undefined)||'Cash Added'):$('.c1x-cat.selected')?.dataset.category||'Other',notes:$<HTMLInputElement>('#sd5desc')!.value.trim(),receiptImage:receipt||undefined,receiptMetadata:receiptMeta,...(salaryPreview(engine)?{salarySource:income?(readSource($('.c1x-sheet')!)==='Salary'?'Salary' as const:undefined):salaryEnabled(engine)?readSource($('.c1x-sheet')!):undefined,salaryCashAmount:income?readSalarySplit($('.c1x-sheet')!):undefined,salaryMovement:!income&&pay==='Cash'&&editing&&salaryRows(engine).find(t=>t.id===editing)?.salaryMovement==='external'?'external' as const:undefined}:{})};
-        const wasEditing=Boolean(editing);if(editing)engine.transactions.update(editing,draft);else engine.transactions.create(draft);await closeForm();if(!options.persistentShell)sync();notify(engine.workspace.isStageWorkspace()?(wasEditing?'Changes saved on device':'Transaction added on device'):(wasEditing?'Changes saved':'Transaction saved'));
+        const wasEditing=Boolean(editing);
+        const delegated = options.permissions?.();
+        if (delegated) {
+          if (!await options.sharedWrite?.(editing ? 'edit' : 'create', draft, editing ?? undefined)) return;
+        } else if (editing) engine.transactions.update(editing,draft);
+        else engine.transactions.create(draft);
+        await closeForm();if(!options.persistentShell)sync();
+        notify(!delegated&&engine.workspace.isStageWorkspace()?(wasEditing?'Changes saved on device':'Transaction added on device'):(wasEditing?'Changes saved':'Transaction saved'));
       }catch(e){formError((e as Error).message);}finally{submitting=false;b.removeAttribute('disabled');}return;}
     if(b?.dataset.dialog==='Sign out'){stop(event);openSharedSignOutConfirmation(root,()=>navigateToAuthentication());return;}
     if(b?.dataset.dialog){if(b.closest('.c1x-seg')){stop(event);const amount=$<HTMLInputElement>('#sd5amount')!.value,notes=$<HTMLInputElement>('#sd5desc')!.value,date=$<HTMLInputElement>('#sd5date')!.value;bridge.openDialog(b.dataset.dialog);enhanceForm();$<HTMLInputElement>('#sd5amount')!.value=amount;$<HTMLInputElement>('#sd5desc')!.value=notes;$<HTMLInputElement>('#sd5date')!.value=date;$('[data-form-date] span')!.textContent=prettyDate(date);amountState();return;}trigger=b;editing=null;resetReceipt();}
@@ -435,6 +449,6 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   // Dashboard/Records/Lending/Analytics runtime.
   const dispose=()=>{abort.abort();observer.disconnect();cancelAnimationFrame(decorateFrame);unsubscribe();numbers.dispose();photoRevision++;if(ownsEngine)void engine.dispose();};
   if(!options.persistentShell)window.addEventListener('pagehide',dispose,{once:true});root.dataset.runtimeReady='true';root.dataset.runtimeRenderer='native-html';
-  return {dispose,update:sync,setWorkspaceDate:(date)=>{bridge.setFilters({range:[date,date]});sync();},openAddAction:openApprovedTransactionAction};
+  return {dispose,update:sync,resetAccountView:()=>{salaryFilter='All';bridge.setFilters({ payment:'All', kind:'All', range:null });const search=$<HTMLInputElement>('#sd5search');if(search){search.value='';search.dispatchEvent(new Event('input',{ bubbles:true }));}sync();},setWorkspaceDate:(date)=>{bridge.setFilters({range:[date,date]});sync();},openAddAction:openApprovedTransactionAction};
 }
 if(!document.documentElement.dataset.nativeShellPreview)void mountDashboardRuntime().catch(error=>{console.error('Dashboard initialization failed',error);const root=document.getElementById('sd5');if(!root)return;root.dataset.runtimeError='true';const n=document.createElement('section');n.className='panel';n.setAttribute('role','alert');n.innerHTML='<h2>Dashboard unavailable</h2><p>Local storage could not be prepared. Free browser storage and retry.</p><button type="button">Retry</button>';n.querySelector('button')!.onclick=()=>location.reload();root.prepend(n);});

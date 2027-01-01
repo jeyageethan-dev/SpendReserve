@@ -17,6 +17,7 @@ export type FamilyPermissions = {
   delete: boolean;
   manage_connections: boolean;
   dashboard?: boolean;
+  lending?: boolean;
   notifications?: boolean;
   combined_reporting?: boolean;
 };
@@ -100,8 +101,8 @@ export type FamilyProjection = {
   };
 };
 
-export const fetchFamilyProjection = (ownerId: string) =>
-  invoke<FamilyProjection>({ action: 'projection', owner_id: ownerId });
+export const fetchFamilyProjection = (ownerId: string, scope?: 'native') =>
+  invoke<FamilyProjection>({ action: 'projection', owner_id: ownerId, scope });
 
 export type DelegatedTransactionOperation = 'create' | 'edit' | 'delete';
 
@@ -112,6 +113,7 @@ export const performDelegatedTransaction = (
   requestId: string,
   transaction?: Record<string, unknown>,
   transactionId?: string,
+  scope?: 'native',
 ) => invoke<FamilyProjection & { duplicate?: boolean; operation: DelegatedTransactionOperation; transaction_id?: string | null }>({
   action: 'delegated_transaction',
   owner_id: ownerId,
@@ -120,6 +122,7 @@ export const performDelegatedTransaction = (
   request_id: requestId,
   transaction,
   transaction_id: transactionId,
+  scope,
 });
 
 export type FamilyConnectionRequest = {
@@ -188,3 +191,24 @@ export const queryFamilyAssistant = (
   result: Record<string, unknown>;
   write_policy: string;
 }>({ action: 'assistant_query', owner_id: ownerId, query, period });
+
+export type FamilyDirection = 'access' | 'share';
+export type FamilyRequest = FamilyConnectionRequest & { direction: FamilyDirection | null };
+export type FamilySubmission = Pick<FamilyConnectionRequest, 'id' | 'status' | 'created_at'> & { direction: FamilyDirection; target_email: string };
+export type FamilyDirectory = {
+  connections: FamilyConnection[];
+  requests: FamilyRequest[];
+  sent: FamilySubmission[];
+  names: Record<string, string>;
+};
+
+export const getFamilyDirectory = () => invoke<FamilyDirectory>({ action: 'directory' });
+
+export const sendFamilyRequest = (email: string, direction: FamilyDirection, permissions: FamilyPermissions) =>
+  invoke<{ sent: true }>({ action: 'send_request', email, direction, permissions });
+
+export const respondToFamilyRequest = (id: string, decision: 'approve' | 'decline' | 'cancel', permissions?: FamilyPermissions) =>
+  invoke<{ updated: true }>({ action: 'respond_request', request_id: id, decision, permissions });
+
+export const saveFamilyPermissions = (id: string, permissions: FamilyPermissions) =>
+  invoke<{ updated: true }>({ action: 'update_permissions', connection_id: id, permissions });

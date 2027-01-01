@@ -29,6 +29,7 @@ type LendingBridge = {
   getRows(): SourceL7Row[];
   setData(rows: SourceL7Row[], wallet: number): void;
   getDateRange(): { start: string; end: string };
+  resetAccountView?(): void;
   setDateRange(range: { start: string; end: string }): void;
   getSelected(): number | null;
   closeSheet(defer?:boolean): void;
@@ -61,7 +62,7 @@ const fromSource = (row: SourceL7Row): Omit<LendItem, 'id' | 'createdAt' | 'sett
 });
 
 export type LendingRuntimeOptions = { engine?: SpendDeskApplicationEngine; persistentShell?: boolean };
-export type LendingRuntimeHandle = { dispose(): void; update(): void; setWorkspaceDate(date:string):void; resetTransient(): void };
+export type LendingRuntimeHandle = { dispose(): void; update(): void; resetAccountView?(): void; setWorkspaceDate(date:string):void; resetTransient(): void };
 
 export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): Promise<LendingRuntimeHandle> {
   const bridge = runtime.__spendDeskLendingL7;
@@ -680,7 +681,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const dispose = () => { closePersonMenu();window.clearTimeout(selectionPressTimer); abort.abort(); cancelAnimationFrame(personDateFrame); personDateResize.disconnect(); personDateTheme.disconnect(); cancelAnimationFrame(navigationFrame); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
-  return { dispose, update: sync, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{closePersonMenu();window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;const wasSelecting=selectionMode;selectionMode=false;selectedSourceIds.clear();if(root.querySelector('#f6layer .sheet'))bridge.closeSheet(true);closeHeaderPopover();if(wasSelecting)renderBulkSelection();} };
+  return { dispose, update: sync, resetAccountView:()=>{bridge.resetAccountView?.();sync();}, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{closePersonMenu();window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;const wasSelecting=selectionMode;selectionMode=false;selectedSourceIds.clear();if(root.querySelector('#f6layer .sheet'))bridge.closeSheet(true);closeHeaderPopover();if(wasSelecting)renderBulkSelection();} };
 }
 
 if (!document.documentElement.dataset.nativeShellPreview) void mountLendingRuntime().catch(error => {
