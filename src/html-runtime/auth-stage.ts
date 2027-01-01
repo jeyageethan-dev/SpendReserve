@@ -10,7 +10,14 @@ import { resolveWorkspaceAccess } from './stage-release-access';
 
 export const productionWorkspaceBuild = import.meta.env?.MODE === 'production-rollout';
 export const isDraftStage = () => isAuthStage() && (productionWorkspaceBuild&&isCleanWorkspaceUrl(new URL(location.href))||new URLSearchParams(location.search).get('draft') === '1');
-export const isAuthStage = () => productionWorkspaceBuild&&(isCleanWorkspaceUrl(new URL(location.href))||isProductionAuthenticationUrl(new URL(location.href)))||new URLSearchParams(location.search).get('stage') === 'auth';
+const isLocalAuthenticationUrl = (url: URL) => !productionWorkspaceBuild &&
+  (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
+  /\/authentication\.html$/i.test(url.pathname);
+export const isAuthStage = () => {
+  const url = new URL(location.href);
+  return productionWorkspaceBuild && (isCleanWorkspaceUrl(url) || isProductionAuthenticationUrl(url)) ||
+    isLocalAuthenticationUrl(url) || new URLSearchParams(url.search).get('stage') === 'auth';
+};
 // Public browser key only. RLS, not secrecy of this key, protects user rows.
 let client: SupabaseClient | undefined;
 export const stageClient = () => {
