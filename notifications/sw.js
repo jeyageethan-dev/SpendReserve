@@ -11,13 +11,19 @@ function statement(raw, kind) {
   return [pieces[0] || 'SpendReserve', amount || 'SpendReserve'];
 }
 self.addEventListener('push',event=>event.waitUntil((async()=>{
-  const data=event.data?.json()||{};
+  let data={};
+  try { data=event.data?.json()||{}; } catch { /* Display a generic alert if delivery has no readable payload. */ }
   const parts=Array.isArray(data.statement) && data.statement.length===2 && data.statement.every(s=>typeof s==='string') ? data.statement : statement(String(data.body || 'New alert'), data.type);
-  const body=parts.filter(Boolean).join('\\n');
+  const body=parts.filter(Boolean).join('\n');
   await self.registration.showNotification('SpendReserve',{body,data:{backup:data.type==='backup_failure',url:data.url},icon:'/SpendReserve/sr-light-padded.png',tag:data.tag});
 })()));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  const destination=event.notification.data?.url || (event.notification.data?.backup ? '/SpendReserve/app/?route=settings&sub=data' : '/SpendReserve/app/?route=settings&sub=inbox');
-  event.waitUntil(self.clients.openWindow(destination));
+  const fallback = event.notification.data?.backup ? '/SpendReserve/app/?route=settings&sub=data' : '/SpendReserve/app/?route=settings&sub=inbox';
+  let destination = new URL(fallback,self.location.origin);
+  try {
+    const target = new URL(event.notification.data?.url || fallback,self.location.origin);
+    if(target.origin===destination.origin && target.pathname.startsWith('/SpendReserve/app/'))destination=target;
+  } catch { /* Open the matching page in SpendReserve. */ }
+  event.waitUntil(self.clients.openWindow(destination.href));
 });
