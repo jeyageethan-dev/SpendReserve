@@ -313,7 +313,15 @@ function FamilyPage({ options, entry, updateDirectory }: {
                 <small><Link2 />{options.selected() === connected.id ? 'Connected · Active' : 'Connected'}</small></div>
               <button type="button" className="fc-button fc-outline" onClick={() => openMember(connected, 'permissions')}
                 aria-label={`Permissions for ${connected.name}`}><ShieldCheck />Permissions</button>
-              {(connected.theirs || connected.mine?.permissions.read || options.selected() === connected.id) &&
+              {!connected.theirs && (connected.mine?.permissions.read || options.selected() === connected.id) &&
+                <button type="button" className="fc-button fc-outline fc-direct-switch"
+                  aria-label={options.selected() === connected.id ? 'Return to personal' : 'Switch account'}
+                  title={options.selected() === connected.id ? 'Return to personal' : 'Switch account'}
+                  disabled={busy} onClick={() => run(() => options.switchAccount(options.selected() === connected.id
+                    ? { id: options.actorId, name: options.actorName() } : connected))}>
+                  <ArrowLeftRight aria-hidden="true" />
+                </button>}
+              {connected.theirs &&
                 <details className="fc-connection-more" onKeyDown={event => {
                   if (event.key !== 'Escape' || !event.currentTarget.open) return;
                   event.stopPropagation();
@@ -322,13 +330,13 @@ function FamilyPage({ options, entry, updateDirectory }: {
                 }}>
                   <summary aria-label={`More actions for ${connected.name}`}><Ellipsis /></summary>
                   <div className="fc-connection-menu" onClick={event => { event.currentTarget.closest('details')!.open = false; }}>
-                    {connected.theirs && <button type="button" onClick={() => openMember(connected, 'manage')}>Manage access</button>}
+                    <button type="button" onClick={() => openMember(connected, 'manage')}>Manage access</button>
                     {connected.mine?.permissions.read && options.selected() !== connected.id &&
                       <button type="button" onClick={() => run(() => options.switchAccount(connected))}>Switch account</button>}
                     {options.selected() === connected.id && <button type="button" onClick={() =>
                       run(() => options.switchAccount({ id: options.actorId, name: options.actorName() }))}>Return to personal</button>}
-                    {connected.theirs && <button type="button" className="fc-disconnect-action"
-                      onClick={() => openMember(connected, 'disconnect')}>Disconnect account</button>}
+                    <button type="button" className="fc-disconnect-action"
+                      onClick={() => openMember(connected, 'disconnect')}>Disconnect account</button>
                   </div>
                 </details>}
             </div>)}

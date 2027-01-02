@@ -298,3 +298,6 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
   .fc-connection .fc-outline svg { display: none; }
   .fc-connection-more summary { padding: 5px; min-height: 38px; }
 }
+
+.fc-connection .fc-direct-switch { width: 38px; flex: 0 0 38px; padding: 0; }
+.fc-connection .fc-direct-switch svg { display: block; width: 17px; height: 17px; }

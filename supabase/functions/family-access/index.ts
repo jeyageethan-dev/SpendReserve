@@ -103,18 +103,31 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     const action = typeof body.action === 'string' ? body.action : '';
-    const pilot = familyPilotIds(backendUrl, Deno.env.get('FC12_PRODUCTION_PILOT_IDS'));
+    const production = isFamilyProductionBackend(backendUrl);
+    const rollout = production ? await admin.rpc('fc13_family_connect_general') : null;
+    const general = Boolean(rollout && !rollout.error && rollout.data === true);
+    const pilotIds = familyPilotIds(backendUrl, Deno.env.get('FC12_PRODUCTION_PILOT_IDS'));
+    const pilot = general ? null : pilotIds;
     let ready = !pilot || pilot.size === 2;
-    if (ready && pilot && isFamilyProductionBackend(backendUrl)) {
+    if (ready && pilot && production) {
       const { data, error } = await admin.rpc('fc12_production_pilot_ids');
       ready = !error && Array.isArray(data) && data.length === 2 && data.every(id => pilot.has(id));
     }
     const allowed = (id: string) => ready && (!pilot || pilot.has(id.toLowerCase()));
-    if (action === 'availability') return json({ available: allowed(user.id) });
-    if (!allowed(user.id)) return json({ error: 'Family Access is unavailable for this account.' }, 403);
+    const eligible = Boolean(user.email && user.email_confirmed_at && !user.is_anonymous && allowed(user.id));
+    if (action === 'availability') return json({ available: eligible });
+    if (!eligible) return json({ error: 'Family Access is unavailable for this account.' }, 403);
 
-    const pilotUserForEmail = async (email: string) => {
-      for (const id of pilot || []) {
+    // Older email-based request routes predate the private outbox. The public
+    // launch uses the newer request flow for any new connection.
+    const legacy = action === 'create_invitation' || action === 'create_request' || action === 'decide_request';
+    if (general && legacy && !pilotIds?.has(user.id)) {
+      return json({ error: 'Open Family Connect to create or respond to a request.' }, 410);
+    }
+    const legacyPilot = general && legacy ? pilotIds : pilot;
+
+    const pilotUserForEmail = async (email: string, ids = pilot) => {
+      for (const id of ids || []) {
         const { data, error } = await admin.auth.admin.getUserById(id);
         if (error) throw error;
         if (data.user?.email_confirmed_at && cleanEmail(data.user.email) === email) return data.user.id;
@@ -166,7 +179,11 @@ Deno.serve(async (req) => {
           return json({ error: 'Enter a different account’s registered email address.' }, 400);
         }
         let target = pilot ? await pilotUserForEmail(email) : '';
-        if (!pilot) {
+        if (general) {
+          const { data, error } = await admin.rpc('fc13_verified_recipient', { p_email: email });
+          if (error) throw error;
+          target = typeof data === 'string' ? data : '';
+        } else if (!pilot) {
           for (let page = 1;; page++) {
             const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
             if (error) throw error;
@@ -188,12 +205,13 @@ Deno.serve(async (req) => {
       const permissions = selectedPermissions(body.permissions, operation === 'permissions');
       const { data, error } = await admin.rpc('fc13_family_action', {
         p_actor: user.id, p_action: operation, p_id: id || null, p_owner: owner, p_member: member,
-        p_permissions: permissions, p_direction: direction, p_pilot: isFamilyProductionBackend(backendUrl),
+        p_permissions: permissions, p_direction: direction, p_pilot: production,
         p_actor_name: await workspaceDisplayName(user.id) || displayName(user), p_email: email,
       });
       if (error) throw error;
       if (data === 'FORBIDDEN') return json({ error: 'This change requires permission from the account owner or request participant.' }, 403);
       if (data === 'CONFLICT') return json({ error: 'There is already a connection or pending request, or the request has been resolved.' }, 409);
+      if (data === 'RATE_LIMIT') return json({ error: 'You’ve reached today’s Family Connect request limit. Try again later.' }, 429);
       if (data !== 'OK') return json({ error: 'Choose valid access permissions.' }, 400);
       const recipient = direction === 'share' ? member : owner;
       if (operation === 'send' && direction && email && recipient && Deno.env.get('WEB_PUSH_VAPID_PUBLIC_KEY')) {
@@ -219,7 +237,7 @@ Deno.serve(async (req) => {
       if (!email || !email.includes('@')) return json({ error: 'A valid invitee email is required.' }, 400);
       if (email === cleanEmail(user.email)) return json({ error: 'You cannot invite your own account.' }, 400);
 
-      if (pilot && !await pilotUserForEmail(email)) return json({ error: 'That account is unavailable.' }, 403);
+      if (legacyPilot && !await pilotUserForEmail(email, legacyPilot)) return json({ error: 'That account is unavailable.' }, 403);
       const inviteToken = randomToken();
       const permissions = { ...permissionDefaults, ...(body.permissions && typeof body.permissions === 'object' ? body.permissions : {}) };
       const { data, error } = await admin.from('family_invitations').insert({
@@ -284,8 +302,8 @@ Deno.serve(async (req) => {
     if (action === 'create_request') {
       let ownerId = typeof body.owner_id === 'string' ? body.owner_id : '';
       const ownerEmail = cleanEmail(body.owner_email);
-      if (!ownerId && ownerEmail && pilot) {
-        ownerId = await pilotUserForEmail(ownerEmail);
+      if (!ownerId && ownerEmail && legacyPilot) {
+        ownerId = await pilotUserForEmail(ownerEmail, legacyPilot);
         if (!ownerId) return json({ error: 'That account is unavailable.' }, 403);
       } else if (!ownerId && ownerEmail) {
         const { data: users, error: usersError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
@@ -293,7 +311,7 @@ Deno.serve(async (req) => {
         ownerId = users.users.find((candidate) => cleanEmail(candidate.email) === ownerEmail)?.id || '';
       }
       if (!ownerId || ownerId === user.id) return json({ error: 'A different account owner is required.' }, 400);
-      if (!allowed(ownerId)) return json({ error: 'That account is unavailable.' }, 403);
+      if (!allowed(ownerId) || legacyPilot && !legacyPilot.has(ownerId)) return json({ error: 'That account is unavailable.' }, 403);
       const requestedPermissions = { ...permissionDefaults, ...(body.permissions && typeof body.permissions === 'object' ? body.permissions : {}) };
       const message = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : null;
       const { data: request, error } = await admin.from('family_connection_requests').insert({
@@ -330,7 +348,7 @@ Deno.serve(async (req) => {
         .select('*')
         .eq('id', requestId).maybeSingle();
       if (requestError) throw requestError;
-      if (!request || request.direction != null || request.owner_id !== user.id || !allowed(request.requester_id)) return json({ error: 'Only the account owner can decide this request.' }, 403);
+      if (!request || request.direction != null || request.owner_id !== user.id || !allowed(request.requester_id) || legacyPilot && !legacyPilot.has(request.requester_id)) return json({ error: 'Only the account owner can decide this request.' }, 403);
       if (request.status !== 'pending') return json({ error: 'This request has already been decided.' }, 409);
 
       const decidedAt = new Date().toISOString();
