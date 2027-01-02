@@ -32,13 +32,21 @@ const getRegistration = async () => {
     if(!worker)throw Error('Notification service is unavailable.');
     await new Promise<void>((resolve,reject)=>{
       const timeout=setTimeout(()=>reject(Error('Notification service timed out.')),12000);
-      worker.addEventListener('statechange',()=>{if(worker.state==='activated'){clearTimeout(timeout);resolve()}});
+      const onStateChange=()=>{
+        if(worker.state!=='activated'&&worker.state!=='redundant')return;
+        clearTimeout(timeout);
+        worker.removeEventListener('statechange',onStateChange);
+        if(worker.state==='activated')resolve();else reject(Error('Notification service is unavailable.'));
+      };
+      worker.addEventListener('statechange',onStateChange);
+      onStateChange();
     });
   }
   return reg;
 };
 export const getNativePushStatus = async (): Promise<NativePushStatus> => {
-  const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+    && (!('standalone' in navigator) || navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches);
   if (!supported) return { supported: false, permission: 'unsupported', subscribed: false, configured: Boolean(publicKey) };
   const registration = await navigator.serviceWorker.getRegistration(scope);
   const subscription = registration?.scope===scope ? await registration.pushManager.getSubscription() : null;

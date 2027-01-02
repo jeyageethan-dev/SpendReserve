@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {isLegacyLocalBackup,prepareProtectedLegacyRestore,exportLedgerBackup,prepareProtectedRestore} from '../src/html-runtime/stage-backup-alerts.ts';
+import {isLegacyLocalBackup,prepareProtectedLegacyRestore,exportLedgerBackup,prepareProtectedRestore,exportLedgerTransfer,prepareLedgerTransfer} from '../src/html-runtime/stage-backup-alerts.ts';
 import type {CloudWorkspace} from '../src/lib/cloudWorkspace';
 import type {Transaction} from '../src/types/finance';
 
@@ -32,4 +32,20 @@ test('existing encrypted backup remains account-bound and restorable',async()=>{
  const plan=await prepareProtectedRestore(user,base,empty,encrypted,'1234');
  assert.equal(plan.next.transactions[0].amount,500);
  await assert.rejects(prepareProtectedRestore({...user,id:'other'},base,empty,encrypted,'1234'));
+});
+
+test('source-account transfer appends once to the specified Gmail without altering recipient records',async()=>{
+ const recipient={...user,id:'destination',email:'destination@gmail.com'};
+ const target={...base,owner:recipient.email};
+ const existing={...tx,id:'existing-record',amount:100,receiptImage:'keep-this-receipt'};
+ const backup=await exportLedgerBackup(user,base,rows,'transfer-password');
+ await assert.rejects(exportLedgerTransfer(recipient,target,backup,'transfer-password',user.email));
+ const transferred=await exportLedgerTransfer(user,base,backup,'transfer-password','Destination@gmail.com');
+ const before={...empty,transactions:[existing]};
+ const imported=await prepareLedgerTransfer(recipient,target,before,transferred,'transfer-password');
+ assert.deepEqual(imported.transactions,[existing,tx]);
+ assert.deepEqual(await prepareLedgerTransfer(recipient,target,imported,transferred,'transfer-password'),imported);
+ await assert.rejects(prepareLedgerTransfer({...recipient,email:'wrong@gmail.com'},null,before,transferred,'transfer-password'));
+ await assert.rejects(prepareLedgerTransfer(recipient,target,before,transferred,'invalid-password'));
+ await assert.rejects(prepareLedgerTransfer(recipient,target,{...empty,transactions:[{...tx,amount:1000}]},transferred,'transfer-password'));
 });

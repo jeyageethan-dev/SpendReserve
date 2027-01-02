@@ -1497,6 +1497,7 @@ html,body{min-height:100%;overscroll-behavior-y:none}
     width: min(272px, calc(100vw - 24px)) !important;
   }
   html body #native-shell .ns-header > .sd-dashboard-header .row button.plain[data-pop="account"] {
+    display: inline-flex !important;
     border-radius: 50% !important;
     background: transparent !important;
   }
@@ -1538,3 +1539,11 @@ html,body{min-height:100%;overscroll-behavior-y:none}
 #ns-route-host .heading > .ns-content-heading { margin-bottom: 0; }
 #ns-route-host #sc1 #sr-inbox { width: 100%; }
 #ns-route-host .ns-subpage-back[hidden] { display: none !important; }
+
+#native-shell :is(.avatar, .sd-native-profile-avatar) > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}

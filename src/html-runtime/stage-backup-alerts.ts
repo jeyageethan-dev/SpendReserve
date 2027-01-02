@@ -24,7 +24,11 @@ function validateRows(user:Owner,base:CloudWorkspace|null,rows:Rows){
 }
 const b64=(a:Uint8Array)=>{let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s);};
 const unb64=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-const aad=enc.encode('SpendDesk ledger backup v1 / PBKDF2-SHA256 / AES-256-GCM');
+const backupFormat = 'spenddesk-ledger-backup';
+const transferFormat = 'spendreserve-ledger-transfer';
+const fileContext = (format:string) => enc.encode(format === backupFormat
+  ? 'SpendDesk ledger backup v1 / PBKDF2-SHA256 / AES-256-GCM'
+  : 'SpendReserve ledger transfer v1 / PBKDF2-SHA256 / AES-256-GCM');
 export const minimumBackupPasswordLength=4;
 export function validBackupPassword(password:string):boolean{
   return password.length>minimumBackupPasswordLength&&password.length<=1024||/^[0-9]{4}$/.test(password);
@@ -37,23 +41,68 @@ async function key(password:string,salt:Uint8Array<ArrayBuffer>,usage:KeyUsage){
 export async function exportLedgerBackup(user:Owner,base:CloudWorkspace|null,rows:Rows,password:string,now=Date.now()){
   if(!user.id||!Number.isFinite(now))throw Error('Invalid backup context.');
   const data=ledger(rows);validateRows(user,base,data);
-  const bytes=enc.encode(JSON.stringify({version:1,ownerId:user.id,createdAt:now,mode:'ledger_only',...data}));
+  return encryptLedgerFile({version:1,ownerId:user.id,createdAt:now,mode:'ledger_only',...data},password,backupFormat);
+}
+async function encryptLedgerFile(data:object,password:string,format:string){
+  const bytes=enc.encode(JSON.stringify(data));
   if(bytes.length>MAX_BYTES)throw Error('Backup exceeds local size limit.');
   const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},await key(password,salt,'encrypt'),bytes);
-  return JSON.stringify({format:'spenddesk-ledger-backup',version:1,salt:b64(salt),iv:b64(iv),ciphertext:b64(new Uint8Array(ciphertext))});
+  const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:fileContext(format)},await key(password,salt,'encrypt'),bytes);
+  return JSON.stringify({format,version:1,salt:b64(salt),iv:b64(iv),ciphertext:b64(new Uint8Array(ciphertext))});
 }
-async function readLedgerBackup(user:Owner,base:CloudWorkspace|null,raw:string,password:string){
+async function decryptLedgerFile(raw:string,password:string,format:string){
   if(raw.length>MAX_BYTES*2)throw Error('Backup exceeds local size limit.');
   const outer=JSON.parse(raw);
-  if(outer?.format!=='spenddesk-ledger-backup'||outer.version!==1||typeof outer.salt!=='string'||typeof outer.iv!=='string'||typeof outer.ciphertext!=='string')throw Error('Unsupported backup format.');
+  if(outer?.format!==format||outer.version!==1||typeof outer.salt!=='string'||typeof outer.iv!=='string'||typeof outer.ciphertext!=='string')throw Error('Unsupported backup format.');
   const salt=unb64(outer.salt),iv=unb64(outer.iv),ciphertext=unb64(outer.ciphertext);
   if(salt.length!==16||iv.length!==12||ciphertext.length>MAX_BYTES+16)throw Error('Invalid backup envelope.');
-  const plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad},await key(password,salt,'decrypt'),ciphertext);
-  const data=JSON.parse(new TextDecoder().decode(plaintext));
+  const plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:fileContext(format)},await key(password,salt,'decrypt'),ciphertext);
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
+async function readLedgerBackup(user:Owner,base:CloudWorkspace|null,raw:string,password:string){
+  const data=await decryptLedgerFile(raw,password,backupFormat);
   if(data?.version!==1||data.mode!=='ledger_only'||data.ownerId!==user.id||!Number.isFinite(data.createdAt)||!Array.isArray(data.transactions)||!Array.isArray(data.lendItems))throw Error('Backup belongs to another account or is invalid.');
   const rows=ledger(data);validateRows(user,base,rows);
   return {rows,createdAt:data.createdAt as number};
+}
+
+const normalizeEmail = (email?:string) => email?.trim().toLowerCase() ?? '';
+export const isLedgerTransfer = (raw:string) => {
+  try { return raw.length <= MAX_BYTES * 2 && JSON.parse(raw)?.format === transferFormat; }
+  catch { return false; }
+};
+
+export async function exportLedgerTransfer(user:Owner,base:CloudWorkspace|null,raw:string,password:string,destination:string) {
+  const recipient = normalizeEmail(destination);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) || recipient === normalizeEmail(user.email)) throw Error('Enter a different sign-in email.');
+  const { rows, createdAt } = await readLedgerBackup(user,base,raw,password);
+  return encryptLedgerFile({version:1,mode:transferFormat,ownerId:user.id,recipient,createdAt,...rows},password,transferFormat);
+}
+
+export async function prepareLedgerTransfer(user:Owner,base:CloudWorkspace|null,current:Rows,raw:string,password:string) {
+  const file = await decryptLedgerFile(raw,password,transferFormat);
+  if (file?.version !== 1 || file.mode !== transferFormat || !file.recipient ||
+      file.recipient !== normalizeEmail(user.email) || typeof file.ownerId !== 'string' || !file.ownerId || file.ownerId === user.id ||
+      !Array.isArray(file.transactions) || !Array.isArray(file.lendItems)) throw Error('Transfer belongs to another account or is invalid.');
+  const rows = ledger(file);
+  validateRows(user,base,rows);
+  const deletedTransactions = new Set(base?.deletedTxIds);
+  const deletedLoans = new Set(base?.deletedLendIds);
+  if (rows.transactions.some(row => deletedTransactions.has(row.id)) ||
+      rows.lendItems.some(row => deletedLoans.has(row.id))) throw Error('Transfer includes records deleted from this account.');
+  const merge = <T extends {id:string}>(before:T[], incoming:T[], keys:readonly (keyof T)[]) => {
+    const existing = new Map(before.map(row => [row.id,row]));
+    const additional = incoming.filter(row => {
+      const match = existing.get(row.id);
+      if (match && !sameSnapshot(pick(match,keys),row)) throw Error('A record ID has conflicting details.');
+      return !match;
+    });
+    return [...before,...additional];
+  };
+  const next = {transactions:merge(current.transactions,rows.transactions,txKeys),lendItems:merge(current.lendItems,rows.lendItems,loanKeys)};
+  validateRows(user,base,next);
+  validateStageLedger(current,next);
+  return next;
 }
 /** Restore only authenticated QA ledger rows. Never replace integration settings.
  * Refuse changes that would lose fields deliberately excluded from the backup. */

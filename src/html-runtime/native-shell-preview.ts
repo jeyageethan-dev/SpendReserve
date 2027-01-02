@@ -11,7 +11,7 @@ import { readOnlySettingsAction, verifiedSignInMethod, validDateFormat, formatRe
 import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync, ledgerSaveDelay } from './stage-auto-sync';
 import { buildStageCandidate, StagePersistence, supabaseStageTransport, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
-import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
+import { exportLedgerBackup, exportLedgerTransfer, isLedgerTransfer, prepareLedgerTransfer, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, openTabDraft, type StorageLike, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild, cleanWorkspaceBuild, workspaceRoot } from './auth-stage';
@@ -87,7 +87,7 @@ let lastNonSettingsRoute: Route = 'dashboard';
 let syncShellSubpage: (() => void) | null = null;
 let refreshRouteProjection: ((route:Route)=>void)|null=null;
 let resetSettingsSubpages: (() => void) | null = null;
-let resetIntegrationSubpages: ((destination: 'overview'|'sheets') => void) | null = null;
+let resetIntegrationSubpages: (() => void) | null = null;
 let syncShellModalChrome: (() => void) | null = null;
 let resetRouteTransient: ((route: Route) => void) | null = null;
 let refreshRouteStatus: ((route:Route)=>void)|null=null;
@@ -197,7 +197,7 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
     resetRouteTransient?.(active);
     resetSalaryRouteTransient(roots[active]);
     delete roots[active].dataset.sdRouteReset;
-    if (active !== 'family-connect' && active !== 'settings' && !(active === 'integrations' && integrationsFromSettings)) {
+    if (active !== 'family-connect' && active !== 'settings' && active !== 'integrations') {
       lastNonSettingsRoute = active;
     }
     if (active === 'settings' && !(next === 'integrations' && fromSettings)) resetSettingsSubpages?.();
@@ -215,7 +215,7 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
   });
   active = next;
   if(push&&next==='settings'&&!fromSettings){resetInlineAction(roots.settings);resetSettingsSubpages?.();}
-  if(next==='integrations'&&!service&&(push||routeChanged)){resetInlineAction(roots.integrations);resetIntegrationSubpages?.((push?fromSettings:integrationsFromSettings)?'overview':'sheets');}
+  if(next==='integrations'&&!service&&(push||routeChanged)){resetInlineAction(roots.integrations);resetIntegrationSubpages?.();}
   if(routeChanged||push)refreshRouteStatus?.(next);
   refreshRouteProjection?.(next);
   if(routeChanged){
@@ -953,13 +953,21 @@ async function start() {
     const restore=document.createElement('button');restore.type='button';restore.textContent='Restore preview';
     const alerts=document.createElement('button');alerts.type='button';alerts.textContent='Alert preview';
     const current=()=>{const w=engine.store.getState().workspace;if(stageInvalidated||!stageRemoteBase||!w)throw Error('Workspace unavailable.');return w;};
-    const askBackupPassphrase=(creating:boolean, uploadToDrive=false):Promise<string|null>=>new Promise(resolve=>{
+    const askBackupPassphrase=(creating:boolean, uploadToDrive=false, transfer?:{email:string}):Promise<string|null>=>new Promise(resolve=>{
       if(stageInvalidated){resolve(null);return;}
       const dialog=document.createElement('dialog');dialog.className='sd-stage-password-dialog';
       const form=document.createElement('form');form.method='dialog';
       const heading=document.createElement('h2');heading.id='sd-backup-password-title';
-      heading.textContent=uploadToDrive?'Back up to Google Drive':creating?'Create encrypted backup':'Unlock backup';
+      heading.textContent=transfer?'Transfer backup to another Gmail':uploadToDrive?'Back up to Google Drive':creating?'Create encrypted backup':'Unlock backup';
       dialog.setAttribute('aria-labelledby',heading.id);form.append(heading);
+      const destination=document.createElement('input');
+      if(transfer){
+        const emailLabel=document.createElement('label');
+        emailLabel.htmlFor=destination.id='sd-transfer-email';
+        emailLabel.textContent='Destination Gmail';
+        destination.type='email';destination.required=true;destination.maxLength=254;destination.autocomplete='off';
+        form.append(emailLabel,destination);
+      }
       const label=document.createElement('label');label.htmlFor='sd-backup-password';label.textContent='Backup password';
       const field=document.createElement('div');field.className='sd-backup-password-field';
       const input=document.createElement('input');input.id=label.htmlFor;input.type='password';input.required=true;
@@ -986,6 +994,7 @@ async function start() {
       form.onsubmit=event=>{
         event.preventDefault();
         if(!validBackupPassword(input.value)){input.setCustomValidity('Use four digits or a longer backup password.');input.reportValidity();return;}
+        if(transfer)transfer.email=destination.value;
         result=input.value;dialog.close();
       };
       dialog.addEventListener('close',()=>{input.value='';dialog.remove();resolve(stageInvalidated?null:result);},{once:true});try{dialog.showModal();}catch{dialog.remove();resolve(null);}
@@ -1326,22 +1335,38 @@ async function start() {
         feedback('Google account disconnected.','success');
       });
       addTool('Backup to Google Drive',async()=>{requireClean();const pass=await askBackupPassphrase(true,true);if(pass===null)return;await uploadEncryptedDriveBackup(pass);return 'Encrypted backup uploaded.';});
+      const requireRestoreReady = () => {
+        if (!canWriteVerifiedBase()) throw Error('Save pending records or reload verified cloud data first.');
+      };
       const restoreProtected=async(raw:string,hash:string,allowLegacyLocal=false)=>{
-        requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
+        requireRestoreReady();if(stageBaseHash!==hash)throw Error('Cloud changed');
         const legacy=allowLegacyLocal&&productionDelivery&&isLegacyLocalBackup(raw);
         if(legacy&&!await confirmStageAction({title:'Import older SpendDesk backup?',message:'This older local JSON file has no verified account identity. Continue only if it is your own backup. Only ledger records will be imported; settings and connected accounts stay unchanged. Set a password to protect the recovery copy.',confirmLabel:'This is my backup'}))return;
         const pass=await askBackupPassphrase(legacy);if(pass===null)return;
-        requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
+        requireRestoreReady();if(stageBaseHash!==hash)throw Error('Cloud changed');
+        if (allowLegacyLocal && productionDelivery && isLedgerTransfer(raw)) {
+          const before = current();
+          const next = await prepareLedgerTransfer(stageRemoteBase!.user,stageRemoteBase!.remote,before,raw,pass);
+          const transactions=next.transactions.length-before.transactions.length;
+          const loans=next.lendItems.length-before.lendItems.length;
+          if(!transactions&&!loans)return 'These records are already in this account.';
+          const destination=stageRemoteBase!.user.email;
+          if(!await confirmStageAction({title:'Import transferred records?',message:'Add '+transactions+' transactions and '+loans+' lending records to '+destination+'. Existing records and settings stay in place.',confirmLabel:'Import records'}))return;
+          requireRestoreReady();
+          if(stageBaseHash!==hash||!sameSnapshot(before.transactions,current().transactions)||!sameSnapshot(before.lendItems,current().lendItems))throw Error('Cloud changed');
+          engine.workspace.persistStageRows(next.transactions,next.lendItems);engine.workspace.markDraftChanged();
+          return 'Records imported. Normal cloud sync checks apply.';
+        }
         const plan=legacy
           ? await prepareProtectedLegacyRestore(stageRemoteBase!.user,stageRemoteBase!.remote,current(),raw,pass,true)
           : await prepareProtectedRestore(stageRemoteBase!.user,stageRemoteBase!.remote,current(),raw,pass);
-        requireClean();if(stageBaseHash!==hash||!sameSnapshot(plan.before,{transactions:current().transactions,lendItems:current().lendItems}))throw Error('Cloud changed');
+        requireRestoreReady();if(stageBaseHash!==hash||!sameSnapshot(plan.before,{transactions:current().transactions,lendItems:current().lendItems}))throw Error('Cloud changed');
         const p=plan.preview;
         if(!await confirmStageAction({title:'Review restore',message:'Transactions: '+p.transactions+' (added '+p.transactionChanges.added+', changed '+p.transactionChanges.changed+', removed '+p.transactionChanges.missing+'). Loans: '+p.lendItems+' (added '+p.lendingChanges.added+', changed '+p.lendingChanges.changed+', removed '+p.lendingChanges.missing+'). Settings and connected accounts stay unchanged. Save an encrypted recovery file first.',confirmLabel:'Continue'}))return;
-        requireClean();if(stageBaseHash!==hash||!sameSnapshot(plan.before,{transactions:current().transactions,lendItems:current().lendItems}))throw Error('Cloud changed');
+        requireRestoreReady();if(stageBaseHash!==hash||!sameSnapshot(plan.before,{transactions:current().transactions,lendItems:current().lendItems}))throw Error('Cloud changed');
         const url=URL.createObjectURL(new Blob([plan.recovery],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='spenddesk-before-restore-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
         if(!await confirmStageAction({title:'Replace current records?',message:'Confirm you have saved the encrypted recovery file. You need the same passphrase to open it.',confirmLabel:'Restore',destructive:true}))return;
-        requireClean();if(stageBaseHash!==hash||!sameSnapshot(plan.before,{transactions:current().transactions,lendItems:current().lendItems}))throw Error('Cloud changed');
+        requireRestoreReady();if(stageBaseHash!==hash||!sameSnapshot(plan.before,{transactions:current().transactions,lendItems:current().lendItems}))throw Error('Cloud changed');
         engine.workspace.persistStageRows(plan.next.transactions,plan.next.lendItems);engine.workspace.markDraftChanged();
         return 'Restore staged. Cloud save follows normal conflict checks.';
       };
@@ -1361,15 +1386,49 @@ async function start() {
       toolActions.set('Restore local backup',localRestore);
       localRestore.addEventListener('click',()=>{
         const trigger=inlineTrigger;
-        if(qaToolsBusy||!clean()){feedback('Save pending records or reload verified cloud data first.','warning');return;}
+        if(qaToolsBusy||!canWriteVerifiedBase()){feedback('Save pending records or reload verified cloud data first.','warning');return;}
         const hash=stageBaseHash!;const input=document.createElement('input');input.type='file';input.accept='.json,application/json';
         input.addEventListener('change',async()=>{const f=input.files?.[0];if(!f||stageInvalidated)return;if(f.size>20_000_000){feedback('Backup exceeds local size limit.','warning');return;}
           if(qaToolsBusy)return;qaToolsBusy=true;localRestore.disabled=true;const ui=startInline('Reviewing encrypted backup…',trigger);
           try{const message=await restoreProtected(await f.text(),hash,true);if(message){if(ui)ui.finish(message,'success');else feedback(message,'info');}else ui?.cancel();}
-          catch{const message='Restore not applied. Check passphrase, ownership, ledger validation and current cloud revision.';if(ui)ui.finish(message,'error');else feedback(message,'warning');}
+          catch(error){
+            const message=error instanceof Error && error.message.startsWith('Backup belongs to another account')
+              ? 'Open the original account and use Transfer backup to another Gmail.'
+              : 'Restore not applied. Check the file, password, destination account and sync status.';
+            if(ui)ui.finish(message,'error');else feedback(message,'warning');
+          }
           finally{qaToolsBusy=false;localRestore.disabled=false;}
         },{once:true});input.click();
       });
+      const transferExport=document.createElement('button');transferExport.type='button';
+      toolActions.set('Transfer local backup',transferExport);
+      transferExport.onclick=()=>{
+        if(!productionDelivery||qaToolsBusy)return;
+        if(!clean()){feedback('Save pending records or reload verified cloud data first.','warning');return;}
+        const input=document.createElement('input');input.type='file';input.accept='.json,application/json';
+        input.onchange=async()=>{
+          const file=input.files?.[0];
+          if(!file||!clean()||qaToolsBusy)return;
+          if(file.size>20_000_000){feedback('Backup exceeds local size limit.','warning');return;}
+          qaToolsBusy=true;
+          try{
+            const transfer={email:''};
+            const pass=await askBackupPassphrase(false,false,transfer);if(pass===null)return;
+            requireClean();
+            const user=stageRemoteBase!.user;
+            const output=await exportLedgerTransfer(user,stageRemoteBase!.remote,await file.text(),pass,transfer.email);
+            requireClean();
+            if(!await confirmStageAction({title:'Download transfer file?',message:'This encrypted file imports ledger records into '+transfer.email.trim()+'. Keep the file and backup password private.',confirmLabel:'Download transfer'}))return;
+            requireClean();
+            const url=URL.createObjectURL(new Blob([output],{type:'application/json'}));
+            const a=document.createElement('a');a.href=url;a.download='spendreserve-ledger-transfer.json';a.click();
+            setTimeout(()=>URL.revokeObjectURL(url),1000);
+            feedback('Transfer file downloaded.','success');
+          }catch{feedback('Transfer not created. Use a backup from this account, its backup password, and a different Gmail.','warning');}
+          finally{qaToolsBusy=false;}
+        };
+        input.click();
+      };
       const extendedQASettings=()=>canUseQAIntegrations(workspaceAccess)&&location.origin==='https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app';
       const saveSettings=async(patch:Record<string,unknown>)=>{
         const profileName = Object.keys(patch).length === 1 && typeof patch.name === 'string' ? patch.name : undefined;
@@ -1613,6 +1672,7 @@ async function start() {
           if(action==='save'){stop(event);saveNativeSettingsDialog(b);return;}
           if(action==='addcat'||action==='rename'||action==='remove'){const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&action!=='addcat'){const category=source.categories.find(c=>String(c.id)===String(source.selected));if(!category||category.id==='cat-salary'||(category.used||0)>0){stop(event);feedback('This category is protected or used by existing records.','warning');return;}}if(source?.page==='categories'||source?.page==='category')return;unavailable(event);return;}
           if(action==='confirmremove'){stop(event);const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&source.dialog==='remove'&&source.selected!==undefined)saveSettingsFromPage({category:{op:'remove',id:String(source.selected)}},b);else feedback('No category selected.','warning');return;}
+          if(action==='backup-transfer'){stop(event);openTool('Transfer local backup',b);return;}
           if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup',b);return;}
           if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore local backup',b);return;}
           if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||action.startsWith('wallet:smart-')||['go:wallets','go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
@@ -1727,23 +1787,18 @@ async function start() {
 
   const getRouteSubpageTitle = (route: Route): string | null => {
     if(route==='analytics')return isSalaryReportOpen()?'Salary report':null;
-    if (route === 'dashboard') return 'Dashboard';
     if (route !== 'settings' && route !== 'integrations') return null;
     const root = roots[route];
     const hasBack = Boolean(root.querySelector('.main > header .back'));
     if (!hasBack) {
-      // Settings owns a single contextual header at every depth. The root
-      // destination gets the same centered title and default Back affordance
-      // as its nested pages; integrations keeps its existing entry behaviour.
       if (route === 'settings') return 'Settings';
-      if (route === 'integrations' && integrationsFromSettings) return 'Integrations';
-      return null;
+      return 'Google Sheets';
     }
     const title = root.querySelector<HTMLElement>('.main > main h1')?.textContent?.trim();
     if (title) return title;
     if (route === 'settings') return 'Settings';
     const page = window.__spendDeskIntegrationsC1?.snapshot().page;
-    return page === 'sheets' ? 'Google Sheets' : page === 'drive' ? 'Google Drive Backup' : 'Integrations';
+    return page === 'drive' ? 'Google Drive Backup' : 'Google Sheets';
   };
 
   const renderSubpageHeader = () => {
@@ -1751,19 +1806,19 @@ async function start() {
     if (!title) return;
     const root = roots[active];
     const selector = active === 'analytics' ? '.sd-salary-report:not([hidden])'
-      : active === 'dashboard' ? '.main > .content' : '.main > main';
+      : '.main > main';
     const content = root.querySelector<HTMLElement>(selector);
     if (!content) return;
     let row = content.querySelector<HTMLElement>('.ns-content-heading');
     if (!row) {
       row = document.createElement('div');
       row.className = 'ns-content-heading';
-      const heading = active === 'analytics' || active === 'dashboard' ? null : content.querySelector('h1');
+      const heading = active === 'analytics' ? null : content.querySelector('h1');
       const label = heading ?? document.createElement('h1');
       if (!heading) label.textContent = title;
       if (heading?.parentElement?.classList.contains('heading')) heading.before(row);
       else content.prepend(row);
-      if (active !== 'dashboard') row.append(createContextBack());
+      row.append(createContextBack());
       row.append(label);
     }
     const back = row.querySelector<HTMLButtonElement>('.ns-subpage-back');
@@ -1781,16 +1836,20 @@ async function start() {
     queueMicrotask(() => { suppressSubpageHistory = false; });
   };
 
-  resetIntegrationSubpages = destination => {
+  resetIntegrationSubpages = () => {
     const bridge=window.__spendDeskIntegrationsC1;if(!bridge)return;
     suppressSubpageHistory=true;
-    if(destination==='sheets')bridge.showSheets();else bridge.showOverview();
+    bridge.showSheets();
     subpageHistoryDepth.integrations=0;lastSubpageTitle.integrations=bridge.snapshot().page;
     queueMicrotask(()=>{suppressSubpageHistory=false;});
   };
 
   const syncSubpageObservation = (route: 'settings' | 'integrations') => {
     const nextTitle=route==='settings'?window.__spendDeskSettingsC1?.snapshot().page??'settings':window.__spendDeskIntegrationsC1?.snapshot().page??'overview';
+    if (route === 'integrations' && nextTitle === 'overview') {
+      resetIntegrationSubpages?.();
+      return;
+    }
     const prevTitle = lastSubpageTitle[route];
     if (nextTitle !== prevTitle) {
       lastSubpageTitle[route] = nextTitle;
@@ -1868,17 +1927,34 @@ async function start() {
     const sideType = sidebar.querySelector<HTMLElement>('.copy .tiny')!;
     if (sideName.textContent !== accountName) sideName.textContent = sideName.title = accountName;
     if (sideType.textContent !== accountType) sideType.textContent = accountType;
-    shell.querySelectorAll<HTMLElement>('.avatar').forEach(node => { if (node.textContent !== initial) node.textContent = initial; });
+    const photo = viewed ? null : profile?.avatar;
+    const renderAvatar = (node: HTMLElement) => {
+      const existing = node.querySelector('img');
+      if (photo && node.dataset.failedPhoto !== photo && (photo.startsWith('https://') || /^data:image\/(jpeg|png|webp);base64,/.test(photo))) {
+        if (existing?.getAttribute('src') === photo) return;
+        const image = document.createElement('img');
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        image.onerror = () => {
+          if (image.parentElement !== node) return;
+          node.dataset.failedPhoto = photo;
+          node.textContent = initial;
+        };
+        image.src = photo;
+        node.replaceChildren(image);
+      } else if (existing || node.textContent !== initial) node.textContent = initial;
+    };
+    shell.querySelectorAll<HTMLElement>('.avatar').forEach(renderAvatar);
     const mobileAccount = shell.querySelector('.sd-dashboard-header [data-pop="account"]')!;
     const mobileLabel = `Account: ${accountName}, ${accountType}`;
     if (mobileAccount.getAttribute('aria-label') !== mobileLabel) mobileAccount.setAttribute('aria-label', mobileLabel);
     const account = shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing) .sd-native-profile');
     if (account) {
       const copy = account.querySelector('b')!;
-      const avatar = account.querySelector('.sd-native-profile-avatar')!;
+      const avatar = account.querySelector<HTMLElement>('.sd-native-profile-avatar')!;
       const subtitle = copy.parentElement!.querySelector('span')!;
       if (copy.textContent !== accountName) copy.textContent = copy.title = accountName;
-      if (avatar.textContent !== initial) avatar.textContent = initial;
+      renderAvatar(avatar);
       const label = familyAvailable || viewed ? accountType : profile?.email || accountType;
       if (subtitle.textContent !== label) subtitle.textContent = subtitle.title = label;
     }
@@ -1991,6 +2067,10 @@ async function start() {
       }
       return;
     }
+    if(active==='integrations' && window.__spendDeskIntegrationsC1?.snapshot().page === 'sheets'){
+      setActive(lastNonSettingsRoute,true);
+      return;
+    }
     if (sourceBack) {
       if (subpageHistoryDepth[active] > 0 && Number(history.state?.subDepth ?? 0) > 0) {
         history.back();
@@ -2060,7 +2140,10 @@ async function start() {
         }, familyAvailable, Boolean(stageOwner && !familyVisited(stageOwner.id)));
         syncHeaderMeta();
         const menu = shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing)');
-        if (menu && familyPage && stageOwner) void populateSwitcher(menu, stageOwner.id);
+        if (menu && familyPage && stageOwner) {
+          populateSwitcher(menu, stageOwner.id);
+          void familyPage.refreshMembers().catch(() => {});
+        }
       }else if (control.closest('.sd-dashboard-sidebar')) clickSource('.sd-dashboard-sidebar .profile');
       else clickSource('.sd-dashboard-header [data-pop="account"]');
     } else if (pop === 'add') {
@@ -2131,61 +2214,64 @@ async function start() {
     refreshRouteProjection?.(active);
     scheduleProjection();
   };
-  const populateSwitcher = async (menu: HTMLElement, actorId: string) => {
-    try {
-      const members = (await familyPage?.members() ?? []).filter(member => member.mine?.permissions.read);
-      if (!members.length || !menu.isConnected || menu.classList.contains('is-closing') || stageInvalidated) return;
-      const list = document.createElement('section');
-      list.className = 'fc-profile-switch';
-      list.id = 'fc-profile-switch-list';
-      list.hidden = true;
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'fc-switch-toggle';
-      toggle.setAttribute('aria-label', 'Switch account');
-      toggle.setAttribute('aria-controls', list.id);
-      toggle.setAttribute('aria-expanded', 'false');
-      const identity = menu.querySelector('.sd-native-profile')!;
-      toggle.append(...identity.childNodes);
-      toggle.insertAdjacentHTML('beforeend', '<span class="fc-switch-mark" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h15m-4-4 4 4-4 4m5 6H5m4-4-4 4 4 4"/></svg></span>');
-      toggle.onclick = () => {
-        list.hidden = !list.hidden;
-        toggle.setAttribute('aria-expanded', String(!list.hidden));
+  const populateSwitcher = (menu: HTMLElement, actorId: string) => {
+    const known = familyPage?.members();
+    if (!known) {
+      void familyPage?.refreshMembers().then(() => populateSwitcher(menu, actorId)).catch(() => {});
+      return;
+    }
+    const members = known.filter(member => member.mine?.permissions.read);
+    if (!members.length || !menu.isConnected || menu.classList.contains('is-closing') || stageInvalidated) return;
+    const list = document.createElement('section');
+    list.className = 'fc-profile-switch';
+    list.id = 'fc-profile-switch-list';
+    list.hidden = true;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'fc-switch-toggle';
+    toggle.setAttribute('aria-label', 'Switch account');
+    toggle.setAttribute('aria-controls', list.id);
+    toggle.setAttribute('aria-expanded', 'false');
+    const identity = menu.querySelector('.sd-native-profile')!;
+    toggle.append(...identity.childNodes);
+    toggle.insertAdjacentHTML('beforeend', '<span class="fc-switch-mark" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h15m-4-4 4 4-4 4m5 6H5m4-4-4 4 4 4"/></svg></span>');
+    toggle.onclick = () => {
+      list.hidden = !list.hidden;
+      toggle.setAttribute('aria-expanded', String(!list.hidden));
+    };
+    identity.append(toggle);
+    syncHeaderMeta();
+    [personalMember(), ...members].forEach((member, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const avatar = document.createElement('span');
+      avatar.className = 'fc-avatar fc-avatar-' + (index % 3);
+      avatar.textContent = member.name.trim().slice(0, 1).toUpperCase();
+      avatar.setAttribute('aria-hidden', 'true');
+      const copy = document.createElement('span');
+      copy.className = 'fc-switch-copy';
+      const name = document.createElement('b');
+      name.textContent = member.name;
+      const level = document.createElement('small');
+      level.textContent = member.id === actorId ? 'Personal' : permissionSummary(member.mine?.permissions);
+      copy.append(name, level);
+      button.append(avatar, copy);
+      const selected = (shared?.selected()?.id || actorId) === member.id;
+      if (selected) button.setAttribute('aria-current', 'true');
+      if (selected) button.classList.add('fc-switch-current');
+      if (selected) {
+        const selectedMark = document.createElement('span');
+        selectedMark.className = 'fc-switch-check';
+        selectedMark.textContent = '✓ Active';
+        button.append(selectedMark);
+      }
+      button.onclick = () => {
+        closeSharedHeaderPopovers(roots[active]);
+        void selectFamilyWorkspace(member).catch(error => showSignatureToast(roots[active], error instanceof FamilyAccessError && error.status === 403 ? 'Access denied' : error instanceof Error ? error.message : 'Could not switch account.', false, 'warning'));
       };
-      identity.append(toggle);
-      syncHeaderMeta();
-      [personalMember(), ...members].forEach((member, index) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        const avatar = document.createElement('span');
-        avatar.className = 'fc-avatar fc-avatar-' + (index % 3);
-        avatar.textContent = member.name.trim().slice(0, 1).toUpperCase();
-        avatar.setAttribute('aria-hidden', 'true');
-        const copy = document.createElement('span');
-        copy.className = 'fc-switch-copy';
-        const name = document.createElement('b');
-        name.textContent = member.name;
-        const level = document.createElement('small');
-        level.textContent = member.id === actorId ? 'Personal' : permissionSummary(member.mine?.permissions);
-        copy.append(name, level);
-        button.append(avatar, copy);
-        const selected = (shared?.selected()?.id || actorId) === member.id;
-        if (selected) button.setAttribute('aria-current', 'true');
-        if (selected) button.classList.add('fc-switch-current');
-        if (selected) {
-          const selectedMark = document.createElement('span');
-          selectedMark.className = 'fc-switch-check';
-          selectedMark.textContent = '✓ Active';
-          button.append(selectedMark);
-        }
-        button.onclick = () => {
-          closeSharedHeaderPopovers(roots[active]);
-          void selectFamilyWorkspace(member).catch(error => showSignatureToast(roots[active], error instanceof FamilyAccessError && error.status === 403 ? 'Access denied' : error instanceof Error ? error.message : 'Could not switch account.', false, 'warning'));
-        };
-        list.append(button);
-      });
-      menu.querySelector('.sd-native-rule')?.after(list);
-    } catch { /* A temporary network error leaves the regular profile actions available. */ }
+      list.append(button);
+    });
+    menu.querySelector('.sd-native-rule')?.after(list);
   };
   const initializeFamily = async () => {
     if (stageOwner && productionWorkspaceBuild && FAMILY_ACCESS_ENABLED) {
@@ -2228,9 +2314,9 @@ async function start() {
       window.__spendDeskSettingsC1?.restorePage(key);
       lastSubpageTitle.settings=window.__spendDeskSettingsC1?.snapshot().page??'settings';
     }else{
-      const aliases:Record<string,string>={'Google Sheets':'sheets','Google Drive Backup':'drive','Spreadsheet settings':'sheetSettings','Select spreadsheet':'selectSheet','Sync history':'syncHistory','Backup history & restore':'history','Telegram alerts':'telegram','Integrations':integrationsFromSettings?'overview':'sheets'};
-      const destination=sub?(aliases[sub]??sub):(integrationsFromSettings?'overview':'sheets');
-      const key=['telegram','reminders','language'].includes(destination)?'sheets':destination;
+      const aliases:Record<string,string>={'Google Sheets':'sheets','Google Drive Backup':'drive','Spreadsheet settings':'sheetSettings','Select spreadsheet':'selectSheet','Sync history':'syncHistory','Backup history & restore':'history','Telegram alerts':'telegram','Integrations':'sheets',overview:'sheets'};
+      const destination=sub?(aliases[sub]??sub):'sheets';
+      const key=['sheets','sheetSettings','selectSheet','syncHistory','drive','schedule','history','contents','detail'].includes(destination)?destination:'sheets';
       window.__spendDeskIntegrationsC1?.restorePage(key);
       lastSubpageTitle.integrations=window.__spendDeskIntegrationsC1?.snapshot().page??'overview';
     }

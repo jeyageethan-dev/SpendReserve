@@ -480,14 +480,20 @@ export function mountFamilyConnect(container: HTMLElement, options: Options) {
   const host = container.querySelector<HTMLElement>('.fc-workspace')!;
   const root = createRoot(host);
   let pending: Promise<FamilyDirectory> | undefined;
-  const loadDirectory = () => pending ??= getFamilyDirectory().finally(() => { pending = undefined; });
+  let directory: FamilyDirectory | undefined;
+  const loadDirectory = () => pending ??= getFamilyDirectory().then(result => {
+    directory = result;
+    return result;
+  }).finally(() => { pending = undefined; });
   let entry = { visible: false };
   const render = () => root.render(<FamilyPage options={options} entry={entry} loadDirectory={loadDirectory} />);
   render();
+  void loadDirectory().catch(() => {});
   return {
     show(visible: boolean) { entry = { visible }; render(); },
     refreshProfile: render,
-    async members() { return familyMembers(await loadDirectory(), options.actorId); },
+    members() { return directory ? familyMembers(directory, options.actorId) : undefined; },
+    refreshMembers: loadDirectory,
     dispose() { root.unmount(); },
   };
 }

@@ -101,11 +101,11 @@ def capture(page, name):
 def verify_workspace_layout(browser):
     views = [
         ('settings', 'Settings', '.main > main', '.ns-content-heading'),
-        ('dashboard', 'Dashboard', '.main > .content', '.ns-content-heading'),
         ('records', 'Transactions', '.main > .workspace', '.workspace-inner > .row.between:has(> .heading)'),
         ('analytics', 'Analytics', '.main > .workspace', '.inner > .row.between:has(> h2)'),
         ('lending', 'Lend & Borrow', '.main > .content', '.periodhead'),
         ('integrations', 'Google Sheets', '.main > main', '.ns-content-heading'),
+        ('integrations&from=settings&sub=overview', 'Google Sheets', '.main > main', '.ns-content-heading'),
         ('family-connect', 'Family Connect', '.fc-page', '.fc-page > .fc-header'),
         ('settings&sub=appearance', 'Appearance', '.main > main', '.ns-content-heading'),
         ('settings&sub=inbox', 'Notification history', '.main > main', '.ns-content-heading'),
@@ -130,6 +130,9 @@ def verify_workspace_layout(browser):
         expected_width = min(width - sidebar, 1200) - 2 * gutter
         expected_left = (width - expected_width + sidebar) / 2
         context, page = page_for(browser, 'owner', width, height, theme)
+        page.goto(app + '?route=dashboard', wait_until='domcontentloaded')
+        expect(page.locator('#ns-dashboard').get_by_text('Cash wallet', exact=True).first).to_be_visible()
+        expect(page.locator('#ns-dashboard').get_by_role('heading', name='Dashboard', exact=True)).to_have_count(0)
         def sheets_status(route):
             request = route.request
             if request.method == 'POST' and request.post_data_json.get('action') == 'status':
@@ -351,10 +354,22 @@ with sync_playwright() as playwright:
     expect(page.locator('#ns-records').get_by_role('button', name=expense_note, exact=False)).to_be_visible()
     page.locator('#native-shell [data-page="Analytics"]:visible').first.click()
     expect(page.locator('#ns-analytics')).to_be_visible()
+    pending_directory = []
+    def hold_directory(route):
+        request = route.request
+        if request.method == 'POST' and request.post_data_json.get('action') == 'directory':
+            pending_directory.append(route)
+        else:
+            route.fallback()
+    page.route(api + '/functions/v1/family-access', hold_directory)
     profile(page)
     switcher = page.locator('.fc-profile-switch')
     expect(switcher).to_be_hidden()
     toggle = page.locator('.sd-native-profile').get_by_role('button', name='Switch account')
+    assert toggle.count() == 1
+    for held in pending_directory:
+        intercept(held)
+    page.unroute(api + '/functions/v1/family-access', hold_directory)
     expect(toggle.locator('.fc-switch-mark')).to_have_text('')
     expect(toggle.locator('.fc-switch-mark svg')).to_be_visible()
     toggle.click()

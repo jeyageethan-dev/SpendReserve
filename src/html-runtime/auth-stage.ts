@@ -119,6 +119,17 @@ export const stageError = (error: unknown) => {
   return 'Authentication or workspace request failed. Please try again.';
 };
 
+function googleProfilePhoto(metadata: User['user_metadata']): string | null {
+  const photo = metadata?.avatar_url ?? metadata?.picture;
+  if (typeof photo !== 'string') return null;
+  try {
+    const url = new URL(photo);
+    if (url.protocol === 'https:' && /^(lh[0-9]+\.)?googleusercontent\.com$/.test(url.hostname) &&
+        !url.username && !url.password && !url.port) return url.href;
+  } catch { /* Use the avatar initial for an invalid photo. */ }
+  return null;
+}
+
 export function projectStageWorkspace(user: Pick<User, 'id' | 'email' | 'user_metadata'>, remote: CloudWorkspace | null): RuntimeWorkspace {
   const email = user.email?.trim().toLowerCase();
   if (!email) throw new Error('An email account is required.');
@@ -135,7 +146,7 @@ export function projectStageWorkspace(user: Pick<User, 'id' | 'email' | 'user_me
     lendItems: lends,
     categories: remote?.categories || [], budget: remote?.budgetConfig || {...DEFAULT_BUDGET_CONFIG},
     activeSheet: remote?.activeSheet || null,
-    profile: { name: remote?.profile?.name || user.user_metadata?.full_name || user.user_metadata?.name || email.split('@')[0], email, avatar: remote?.profile?.avatar || null },
+    profile: { name: remote?.profile?.name || user.user_metadata?.full_name || user.user_metadata?.name || email.split('@')[0], email, avatar: remote?.profile?.avatar || googleProfilePhoto(user.user_metadata) },
   };
 }
 export async function loadStageWorkspace(onInvalidated: () => void) {

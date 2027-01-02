@@ -207,6 +207,14 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     const app = root.querySelector<HTMLElement>('.app');
     if (!app) return;
     const header = app.querySelector<HTMLElement>(':scope > .main > header');
+    const restore = app.querySelector('button[data-a="pick"]');
+    if (import.meta.env.MODE === 'production-rollout' && options.persistentShell &&
+        bridge.snapshot().page === 'data' && restore && !app.querySelector('[data-a="backup-transfer"]')) {
+      const transfer = restore.cloneNode(true) as HTMLButtonElement;
+      transfer.dataset.a = 'backup-transfer';
+      transfer.querySelector('.grow')!.textContent = 'Transfer backup to another Gmail';
+      restore.after(transfer);
+    }
     // The root Settings screen uses the shared Dashboard header. Source-owned
     // subpages (Profile, Appearance, Categories, etc.) keep their original
     // header because it carries the approved Back action and page title.
@@ -515,8 +523,12 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           if(!id||!options.stageMode||!nativePushStatus?.configured||!nativePushStatus.supported)throw Error();
           if(action==='pushtest'){
             const {data,error}=await getSupabase().functions.invoke('send-web-push',{body:{title:'SpendReserve',body:'Test notification from SpendReserve',type:'test'}});
-            if(error||!data?.delivered)throw Error();
-            showSharedToast(root,'Test sent to '+data.delivered+' device(s)');
+            if(error||!data)throw Error();
+            if(!data.delivered){
+              showSharedToast(root,data.total ? 'Push service did not accept the test.' : 'Enable push on this device first.',false);
+              return;
+            }
+            showSharedToast(root,'Test accepted for '+data.delivered+' device(s). Check Notification Center.');
           }else{
             if(nativePushStatus.subscribed)await unsubscribeNativePush(id);
             else await subscribeToNativePush(id);
