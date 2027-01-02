@@ -1727,6 +1727,7 @@ async function start() {
 
   const getRouteSubpageTitle = (route: Route): string | null => {
     if(route==='analytics')return isSalaryReportOpen()?'Salary report':null;
+    if (route === 'dashboard') return 'Dashboard';
     if (route !== 'settings' && route !== 'integrations') return null;
     const root = roots[route];
     const hasBack = Boolean(root.querySelector('.main > header .back'));
@@ -1738,26 +1739,35 @@ async function start() {
       if (route === 'integrations' && integrationsFromSettings) return 'Integrations';
       return null;
     }
-    return root.querySelector<HTMLElement>('.main > main h1')?.textContent?.trim() || (route === 'settings' ? 'Settings' : 'Integrations');
+    const title = root.querySelector<HTMLElement>('.main > main h1')?.textContent?.trim();
+    if (title) return title;
+    if (route === 'settings') return 'Settings';
+    const page = window.__spendDeskIntegrationsC1?.snapshot().page;
+    return page === 'sheets' ? 'Google Sheets' : page === 'drive' ? 'Google Drive Backup' : 'Integrations';
   };
 
   const renderSubpageHeader = () => {
     const title = getRouteSubpageTitle(active);
     if (!title) return;
     const root = roots[active];
-    const content = root.querySelector<HTMLElement>(active === 'analytics' ? '.sd-salary-report:not([hidden])' : '.main > main');
+    const selector = active === 'analytics' ? '.sd-salary-report:not([hidden])'
+      : active === 'dashboard' ? '.main > .content' : '.main > main';
+    const content = root.querySelector<HTMLElement>(selector);
     if (!content) return;
     let row = content.querySelector<HTMLElement>('.ns-content-heading');
     if (!row) {
       row = document.createElement('div');
       row.className = 'ns-content-heading';
-      const heading = active === 'analytics' ? null : content.querySelector('h1');
+      const heading = active === 'analytics' || active === 'dashboard' ? null : content.querySelector('h1');
       const label = heading ?? document.createElement('h1');
-      if (heading) heading.before(row);
-      else { label.textContent = title; content.prepend(row); }
-      row.append(createContextBack(), label);
+      if (!heading) label.textContent = title;
+      if (heading?.parentElement?.classList.contains('heading')) heading.before(row);
+      else content.prepend(row);
+      if (active !== 'dashboard') row.append(createContextBack());
+      row.append(label);
     }
-    const back = row.querySelector<HTMLButtonElement>('.ns-subpage-back')!;
+    const back = row.querySelector<HTMLButtonElement>('.ns-subpage-back');
+    if (!back) return;
     back.hidden = false;
     const disabled = Boolean(root.querySelector<HTMLButtonElement>('.main > header .back')?.disabled);
     if (back.disabled !== disabled) back.disabled = disabled;

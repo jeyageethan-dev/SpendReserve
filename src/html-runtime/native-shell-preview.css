@@ -66,13 +66,13 @@ html,body{background:var(--ns-bg)!important}
   min-width:34px;
   min-height:34px;
   border-radius:50%;
-  border:1px solid var(--line,#dce5df);
+  border:1px solid var(--sd-border,#ccd8d0);
   padding:0;
   display:inline-flex;
   align-items:center;
   justify-content:center;
-  background:var(--panel,#fff);
-  color:#192638;
+  background:var(--sd-surface,#f0f3f1);
+  color:var(--sd-ink,#192638);
   flex-shrink:0;
   position:relative;
   z-index:1;
@@ -745,8 +745,6 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route [data-ns-toplayer="add"]{
 #ns-route-host .ns-route .sd-records-calendar-layer .sd-records-calendar .row strong{white-space:nowrap!important;min-width:0;text-align:center;font-size:14px!important}
 #ns-route-host .ns-route .sd-records-calendar-layer .sd-records-calendar .days button{height:34px!important;min-height:34px!important;font-size:13px!important}
 #ns-route-host .ns-route .sd-records-calendar-layer .sd-records-calendar .actions button{height:44px!important;min-height:44px!important}
-/* Align comparable primary page titles without changing Analytics grid or settings subpages. */
-#ns-route-host #m15 .workspace-inner>.row.between>.heading,#ns-route-host #final6 .periodhead>h2,#ns-route-host #a8 .inner>.row.between h2{font:650 18px/1.3 var(--sd-font-sans)!important;letter-spacing:-.02em!important}
 /* Center using independent translate, not source keyframes which reset the
    centering transform during reduced motion or a generic sheet animation. */
 @media(min-width:900px){
@@ -772,11 +770,18 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route [data-ns-toplayer="add"]{
 @media(prefers-reduced-motion:reduce){html.sd-shell-native-toplayer #ns-route-host .ns-route [data-ns-toplayer="foreground"].sheet{animation:none!important}}
 /* Remove the hidden legacy mobile dock's reserved height in the L7 main area. */
 #ns-route-host .ns-route #final6 .main>.bottom{display:none!important}
-/* Keep the same exterior canvas and horizontal rhythm across the six routes.
-   The existing internal grids, max-width cap and financial components remain. */
-#ns-route-host{--ns-page-gutter:20px;--ns-page-cap:1220px}
-@media(max-width:620px){#ns-route-host{--ns-page-gutter:14px}}
-#ns-route-host .ns-route :is(#sd5 .main>.content,#m15 .main>.workspace,#a8 .main>.workspace,#final6 .main>.content,#sdc1 .main>main,#sc1 .main>main){
+/* Shared workspace page geometry. */
+#ns-route-host {
+  --ns-page-gutter: 24px;
+  --ns-page-cap: 1200px;
+  --ns-page-top: 20px;
+  --ns-page-title-size: 22px;
+  --ns-page-title-row: 44px;
+}
+@media (max-width: 899px) {
+  #ns-route-host { --ns-page-gutter: 14px; --ns-page-title-size: 20px; }
+}
+#ns-route-host .ns-route :is(#sd5 .main>.content,#m15 .main>.workspace,#a8 .main>.workspace,#final6 .main>.content,#sdc1 .main>main,#sc1 .main>main,.fc-page){
   box-sizing:border-box!important;width:100%!important;max-width:var(--ns-page-cap)!important;
   margin-inline:auto!important;padding-inline:var(--ns-page-gutter)!important;
   scrollbar-width:thin;scrollbar-gutter:stable both-edges;
@@ -786,7 +791,6 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route [data-ns-toplayer="add"]{
 /* The persistent header already owns its reserved row; do not reserve it twice. */
 #ns-route-host .ns-route #final6 .app.mobile>.main{height:100%!important;min-height:0!important}
 #ns-route-host .ns-route :is(#sd5,#m15,#a8,#final6,#sdc1,#sc1) .app>.main>:is(.sd-dashboard-bottom,.tabs.bottom,.sd-settings-bottom,.sd-integrations-bottom){display:none!important}
-#ns-route-host .ns-route :is(#sc1,#sdc1) .main>main>h1,#ns-route-host .ns-route :is(#sc1,#sdc1) .main>main>.heading>h1{font:650 18px/1.3 var(--sd-font-sans)!important;letter-spacing:-.02em!important}
 /* V1.09 approved B1.1 / M-Premium refinements. Scope to persistent shell. */
 #ns-route-host #sd5 .main>.sd-bulk-management{position:relative;inset:auto;z-index:4;box-shadow:none;flex:0 0 auto;max-width:none;width:100%}
 #ns-route-host :is(#sd5,#m15,#final6) .main>.sd-bulk-management{background:var(--sd-surface-2)!important}
@@ -993,8 +997,7 @@ html.sd-shell-modal-active #native-shell > .sd-auth-stage-bar{pointer-events:non
 @keyframes sd-s4-enter{from{opacity:0;transform:scale(.97) translateY(-3px)}to{opacity:1;transform:none}}@keyframes sd-s4-check{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#native-shell > .sd-auth-stage-bar,.sd-s4-mark svg{animation:none!important}#native-shell > .sd-auth-stage-bar>button{transition:none;transform:none!important}}
 
-/* I6: service-specific content width; retain the persistent shell and other routes. */
-#ns-route-host .ns-route #sdc1 .main>main:has(>.i6-service){max-width:1120px!important;padding-inline:20px!important;padding-block-start:24px!important}
+/* I6: connected service content. */
 #ns-route-host #sdc1 .i6-service{width:100%;min-width:0;padding-bottom:12px}
 #ns-route-host #sdc1 .i6-service .label{margin:24px 0 10px!important;font-size:12px;font-weight:550}
 #ns-route-host #sdc1 .i6-service .group{margin:0!important;padding:0 16px!important;border-radius:12px!important}
@@ -1016,13 +1019,12 @@ html.sd-shell-modal-active #native-shell > .sd-auth-stage-bar{pointer-events:non
 #ns-route-host #sdc1 .i6-service .note{padding:10px 0 0!important;line-height:1.6}
 #ns-route-host #sdc1 .i6-service .sd-inline-action-status{padding:8px 0 2px}
 #ns-route-host #sdc1 .i6-service .i6-primary-action .sd-inline-action-status{padding:10px 0 0}
-@media(max-width:620px){#ns-route-host .ns-route #sdc1 .main>main:has(>.i6-service){padding-inline:16px!important;padding-block-start:20px!important}#ns-route-host #sdc1 .i6-service .group{padding-inline:16px!important}#ns-route-host #sdc1 .i6-service .i6-sheet-actions{gap:10px!important}}
+@media(max-width:620px){#ns-route-host #sdc1 .i6-service .group{padding-inline:16px!important}#ns-route-host #sdc1 .i6-service .i6-sheet-actions{gap:10px!important}}
 
 /* I6.1: balanced desktop width and a quiet file identity icon. */
 #ns-route-host #sdc1 .i6-service .i6-file-icon{width:38px;height:38px;border-radius:10px;background:var(--sd-selected);color:var(--sd-ink-muted)}
 
 /* I7 — schedule editor. Existing semantic palette; desktop columns stack on mobile. */
-#ns-route-host .ns-route #sdc1 .main>main:has(>.i7-schedule){max-width:1120px!important;padding-inline:20px!important;padding-top:24px!important}
 #ns-route-host #sdc1 .i7-schedule{width:100%;min-width:0}
 #ns-route-host #sdc1 .i7-schedule-grid{display:grid;grid-template-columns:minmax(0, .85fr) minmax(0,1.15fr);gap:24px;align-items:start}
 #ns-route-host #sdc1 .i7-schedule .label{margin:0 0 10px!important;font-size:12px;font-weight:550}
@@ -1054,7 +1056,6 @@ html.sd-shell-modal-active #native-shell > .sd-auth-stage-bar{pointer-events:non
 .i7-picker-footer{display:flex;justify-content:flex-end;border-top:1px solid var(--sd-border,#ccd8d0);margin-top:12px;padding-top:12px}.i7-picker-footer button{min-height:44px;min-width:90px;background:transparent;border:1px solid var(--sd-border,#ccd8d0);border-radius:9px;color:inherit;font:inherit;cursor:pointer}
 html.dark .i7-picker-dialog{background:var(--sd-surface,#19191c);color:var(--sd-ink,#edf0ee)}
 @media(max-width:820px){#ns-route-host #sdc1 .i7-schedule-grid{grid-template-columns:1fr;gap:24px}}
-@media(max-width:620px){#ns-route-host .ns-route #sdc1 .main>main:has(>.i7-schedule){padding-inline:16px!important;padding-top:20px!important}}
 @media(prefers-reduced-motion:reduce){.i7-picker-dialog{animation:none}}
 
 /* I8 — compact schedule controls with a single vertical reading order. */
@@ -1134,7 +1135,6 @@ html.dark .i7-picker-dialog{background:var(--sd-surface,#19191c);color:var(--sd-
 @media(prefers-reduced-motion:reduce){#native-shell :is(button,a[href],[role="button"],[role="tab"],summary,input,select,textarea),#ns-route-host #sdc1 .a43-auto>.a43-switch,#ns-route-host #sdc1 .a43-auto>.a43-switch::after{transition:none!important}}
 
 /* A4.11 — approved minimal Sage schedule. Main integration pages stay wide. */
-#ns-route-host .ns-route #sdc1 .main>main:has(>.a411-schedule){max-width:680px!important;padding-inline:20px!important;padding-top:24px!important}
 #ns-route-host #sdc1 .a411-schedule{display:grid;gap:14px;width:100%;min-width:0}
 #ns-route-host #sdc1 .a411-schedule .a411-group{padding:0 16px!important;border:1px solid var(--sd-border);border-radius:12px!important;overflow:hidden;margin:0!important}
 #ns-route-host #sdc1 .a411-schedule button.a43-auto{min-height:52px!important;padding:10px 0!important;font-weight:550;font-size:13px;border:0!important}
@@ -1169,7 +1169,6 @@ html.dark .i7-picker-dialog{background:var(--sd-surface,#19191c);color:var(--sd-
 .a411-time-done{display:block;width:100%;min-height:32px;margin-top:6px;padding:6px;border:0;border-top:1px solid var(--sd-border);background:transparent;color:var(--sd-positive)!important;font-weight:650!important}
 .a411-popup button:focus-visible{outline:2px solid var(--sd-accent);outline-offset:-2px}
 @media(hover:hover) and (pointer:fine){.a411-popup button:not(:disabled):hover{background:var(--sd-hover,var(--sd-surface-2));transition:background-color 150ms ease}.a411-popup button[aria-pressed=true]:hover{background:var(--sd-selected)}}
-@media(max-width:620px){#ns-route-host .ns-route #sdc1 .main>main:has(>.a411-schedule){padding-inline:16px!important;padding-top:20px!important}}
 @media(prefers-reduced-motion:reduce){.a411-popup{animation:none}}
 
 /* L3: compact two-line mode indicator; actions exist only for a dirty draft. */
@@ -1216,6 +1215,10 @@ html.dark,html.sd-theme-prepaint-dark,.app.dark,.native-shell-root.dark{--sd-h5-
 /* Shared route motion: preserve the fixed navigation and respect reduced motion. */
 @keyframes sd-route-enter{from{opacity:.8}to{opacity:1}}
 html #ns-route-host .ns-route.is-active.sd-route-entering :is(#sd5 .content,#m15 .workspace,#a8 .workspace,#final6 .content,#sdc1 .main>main,#sc1 .main>main){animation:sd-route-enter 130ms ease-out both!important}
+/* Settings history can rerender after sign-in. Keep its content edges fixed. */
+@media (prefers-reduced-motion:no-preference){
+  #ns-route-host #sc1 .main>main:is(.forward,.reverse){animation:sd-route-enter 130ms ease-out both}
+}
 @media(prefers-reduced-motion:reduce){html #ns-route-host .ns-route.is-active :is(#sd5 .content,#m15 .workspace,#a8 .workspace,#final6 .content,#sdc1 .main>main,#sc1 .main>main){animation:none!important}}
 
 /* Fast transaction sheet motion; keep one static, lighter backdrop. */
@@ -1339,12 +1342,6 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
   #ns-route-host #final6 .mobile #f6form>.actions>.btn{min-height:44px!important}
 }
 
-/* Settings and connected-service subpages share the same content column. */
-#ns-route-host #ns-settings #sc1 .app>.main>main,
-#ns-route-host #ns-integrations.sr-settings-child #sdc1 .app>.main>main,
-#ns-route-host #ns-integrations.sr-settings-child #sdc1 .main>main:has(>.a411-schedule){
- width:100%!important;max-width:1200px!important;margin-inline:auto!important;padding-inline:clamp(12px,3vw,24px)!important;box-sizing:border-box
-}
 #ns-route-host #ns-settings #sc1 main .entry{min-height:54px!important}
 #sc1 .sr-green{display:block;width:100%;margin:14px 0;padding:14px;border:0;border-radius:9px;font:inherit;font-weight:600;background:#28694f!important;color:white!important;cursor:pointer}
 #sc1 .sr-tabs{display:flex;gap:3px;padding:3px;border-radius:9px;background:var(--line);margin:10px 0}
@@ -1476,7 +1473,6 @@ html,body{min-height:100%;overscroll-behavior-y:none}
 /* N18.11: lock notification history to the mobile/tablet viewport. */
 @media (max-width:899px){
   html,body,#native-shell,#ns-route-host,.ns-route,.ns-route .app,#sc1,#sc1 .main,#sc1 .main>main{max-width:100vw!important;min-width:0!important;overflow-x:hidden!important}
-  #ns-route-host .ns-route :is(#sc1 .main>main,#sdc1 .main>main){box-sizing:border-box!important;width:100%!important;max-width:100%!important;margin-inline:0!important;padding-inline:14px!important}
   #sc1 #sr-inbox{box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;margin-inline:0!important;padding-inline:0!important}
   #sc1 #sr-inbox .sr-history-actions{box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;display:flex!important;flex-wrap:wrap!important;justify-content:flex-start!important;align-items:center!important;gap:8px!important;overflow:visible!important}
   #sc1 #sr-inbox .sr-history-segments{flex:0 1 auto!important;min-width:0!important;max-width:100%!important}
@@ -1506,18 +1502,39 @@ html,body{min-height:100%;overscroll-behavior-y:none}
   }
 }
 
-#ns-route-host .ns-content-heading {
-  display: flex; align-items: center; justify-content: flex-start; gap: 12px;
-  min-width: 0; margin: 20px 0 16px;
+/* Shared workspace heading and gutter. Route adapters still own their
+   internal cards, tables, forms and modals. */
+#ns-route-host .ns-route :is(#sd5 .main>.content,#m15 .main>.workspace,#a8 .main>.workspace,#final6 .main>.content,#sdc1 .main>main,#sc1 .main>main) {
+  padding-block-start: var(--ns-page-top) !important;
 }
-#ns-route-host .ns-content-heading > h1 {
-  display: block !important; min-width: 0; margin: 0 !important;
-  font: 650 clamp(20px, 2.2vw, 24px)/1.25 var(--sd-font-sans, sans-serif) !important;
+#ns-route-host :is(#m15 .workspace-inner, #a8 .workspace > .inner) {
+  padding-block-start: 0 !important;
+}
+#ns-route-host .ns-content-heading,
+#ns-route-host #m15 .workspace-inner > .row.between:has(> .heading),
+#ns-route-host #a8 .inner > .row.between:has(> h2),
+#ns-route-host #final6 .periodhead,
+#ns-route-host .fc-page > .fc-header {
+  display: flex; align-items: center;
+  min-height: var(--ns-page-title-row);
+}
+#ns-route-host .ns-content-heading {
+  justify-content: flex-start; gap: 12px;
+  min-width: 0; margin: 0 0 16px;
+}
+#ns-route-host :is(#m15 .workspace-inner > .row.between:has(> .heading), #a8 .inner > .row.between:has(> h2), #final6 .periodhead) {
+  margin-block-end: 16px !important;
+}
+#ns-route-host :is(#m15 .workspace-inner > .row.between, #final6 .periodhead) > .datebar { margin-block: 0 !important; }
+#ns-route-host #final6 .periodhead { padding-block: 0 !important; }
+#ns-route-host :is(.ns-content-heading > h1, #m15 .workspace-inner > .row.between > .heading,
+  #a8 .inner > .row.between h2, #final6 .periodhead > h2, .fc-page > .fc-header h1) {
+  min-width: 0; margin: 0 !important;
+  font: 650 var(--ns-page-title-size)/1.25 var(--sd-font-sans, sans-serif) !important;
   letter-spacing: -.02em;
 }
+#ns-route-host .ns-content-heading > h1 { display: block !important; }
 #ns-route-host :is(#sc1, #sdc1) .heading:has(.ns-content-heading) { align-items: center; justify-content: space-between; }
 #ns-route-host .heading > .ns-content-heading { margin-bottom: 0; }
-#ns-route-host #sc1 main:has(> #sr-inbox) > .ns-content-heading {
-  width: min(100%, 860px); margin-inline: auto;
-}
+#ns-route-host #sc1 #sr-inbox { width: 100%; }
 #ns-route-host .ns-subpage-back[hidden] { display: none !important; }

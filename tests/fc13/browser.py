@@ -98,6 +98,98 @@ def capture(page, name):
     page.screenshot(path=evidence / (name + '.png'), animations='disabled')
 
 
+def verify_workspace_layout(browser):
+    views = [
+        ('settings', 'Settings', '.main > main', '.ns-content-heading'),
+        ('dashboard', 'Dashboard', '.main > .content', '.ns-content-heading'),
+        ('records', 'Transactions', '.main > .workspace', '.workspace-inner > .row.between:has(> .heading)'),
+        ('analytics', 'Analytics', '.main > .workspace', '.inner > .row.between:has(> h2)'),
+        ('lending', 'Lend & Borrow', '.main > .content', '.periodhead'),
+        ('integrations', 'Google Sheets', '.main > main', '.ns-content-heading'),
+        ('family-connect', 'Family Connect', '.fc-page', '.fc-page > .fc-header'),
+        ('settings&sub=appearance', 'Appearance', '.main > main', '.ns-content-heading'),
+        ('settings&sub=inbox', 'Notification history', '.main > main', '.ns-content-heading'),
+        ('integrations&layoutConnected=1', 'Google Sheets', '.main > main', '.ns-content-heading'),
+        ('integrations&sub=sheetSettings', 'Spreadsheet settings', '.main > main', '.ns-content-heading'),
+    ]
+    metrics = """([column, row, heading]) => {
+      const box = column.getBoundingClientRect(), style = getComputedStyle(column);
+      const start = parseFloat(style.paddingLeft), end = parseFloat(style.paddingRight);
+      const titleRow = row.getBoundingClientRect(), title = heading.getBoundingClientRect();
+            return {
+        left: box.x + start, width: box.width - start - end, row: titleRow.x, top: titleRow.y,
+        titleCenter: title.y + title.height / 2,
+        font: getComputedStyle(heading).fontSize, weight: getComputedStyle(heading).fontWeight,
+                animation: style.animationName,
+        overflow: document.documentElement.scrollWidth > innerWidth
+      };
+    }"""
+    for width, height, theme in [(1920, 990, 'light'), (1440, 900, 'dark'), (820, 1000, 'light'), (390, 844, 'dark'), (390, 844, 'light')]:
+        sidebar = 220 if width >= 900 else 0
+        gutter = 24 if width >= 900 else 14
+        expected_width = min(width - sidebar, 1200) - 2 * gutter
+        expected_left = (width - expected_width + sidebar) / 2
+        context, page = page_for(browser, 'owner', width, height, theme)
+        def sheets_status(route):
+            request = route.request
+            if request.method == 'POST' and request.post_data_json.get('action') == 'status':
+                route.fulfill(status=200, headers=cors, json={
+                    'google': 'connected', 'sheets': {
+                        'configured': True, 'available': True, 'state': 'ready', 'title': 'Synthetic spreadsheet',
+                        'auto': True, 'history': [], 'url': 'https://docs.google.com/spreadsheets/d/synthetic-layout/edit',
+                    },
+                    'drive': {'available': False, 'versions': []}, 'telegram': {'linked': False},
+                })
+            else:
+                route.fallback()
+
+        reference = None
+        for route, name, column_selector, row_selector in views:
+            root = page.locator('#ns-' + route.split('&')[0])
+            connected = route in ('integrations&layoutConnected=1', 'integrations&sub=sheetSettings')
+            if connected:
+                page.route(api + '/functions/v1/spenddesk-managed-sheets', sheets_status)
+            page.goto(app + '?route=' + route, wait_until='domcontentloaded')
+            expect(root).to_be_visible()
+            row = root.locator(row_selector).first
+            title = row.get_by_text(name, exact=True)
+            if route == 'lending':
+                title = row.locator('h2')
+            expect(title).to_be_visible()
+            if name == 'Family Connect':
+                expect(root.get_by_role('heading', name='Connections')).to_be_visible()
+                expect(root).to_have_css('background-color', 'rgb(5, 5, 6)' if theme == 'dark' else 'rgb(227, 233, 229)')
+            column = root.locator(column_selector).first
+            # The heading can be visible during the route's initial transition.
+            root_selector = '#ns-' + route.split('&')[0]
+            try:
+                page.wait_for_function("""([selector, left]) => {
+                    const row = document.querySelector(selector);
+                    return row && Math.abs(row.getBoundingClientRect().x - left) <= 2;
+                }""", arg=[root_selector + ' ' + row_selector, expected_left])
+            except Exception as error:
+                raise AssertionError((route, width, theme, expected_left, row.bounding_box())) from error
+            actual = page.evaluate(metrics, [column.element_handle(), row.element_handle(), title.element_handle()])
+            assert actual['animation'] not in ('scforward', 'screverse'), (route, width, theme, actual)
+            assert not actual['overflow'], (route, width, theme, actual)
+            if reference is None:
+                assert abs(actual['width'] - expected_width) <= 2, (width, theme, actual)
+                assert abs(actual['left'] - expected_left) <= 2, (width, theme, actual)
+                reference = actual
+            for key in ['left', 'width', 'row', 'top', 'titleCenter']:
+                assert abs(reference[key] - actual[key]) <= 2, (route, width, theme, key, reference, actual)
+            assert (reference['font'], reference['weight']) == (actual['font'], actual['weight']), (route, width, theme, actual)
+            if width == 1920 and route in ('settings', 'integrations', 'family-connect'):
+                capture(page, 'aligned-' + route)
+            if route == 'integrations&layoutConnected=1':
+                expect(root.get_by_text('Synthetic spreadsheet', exact=True)).to_be_visible()
+                if width == 1920:
+                    capture(page, 'aligned-google-sheets-connected')
+            if connected:
+                page.unroute(api + '/functions/v1/spenddesk-managed-sheets', sheets_status)
+        context.close()
+        print(f'PASS workspace widths, titles, theme and overflow at {width}px {theme}')
+
 with sync_playwright() as playwright:
     use_webkit = os.environ.get('FC13_BROWSER') == 'webkit'
     browser = playwright.webkit.launch() if use_webkit else playwright.chromium.launch(
@@ -288,7 +380,7 @@ with sync_playwright() as playwright:
         expect(page.get_by_role('heading', name='Connections')).to_be_visible()
         capture(page, name)
         assert page.locator('.fc-workspace').evaluate('(e) => e.scrollWidth <= e.clientWidth'), 'Horizontal overflow'
-        assert page.locator('#ns-family-connect').evaluate('(e) => getComputedStyle(e).backgroundColor') == ('rgb(5, 5, 6)' if theme == 'dark' else 'rgb(245, 247, 246)')
+        assert page.locator('#ns-family-connect').evaluate('(e) => getComputedStyle(e).backgroundColor') == ('rgb(5, 5, 6)' if theme == 'dark' else 'rgb(227, 233, 229)')
         if name == 'mobile-dark':
             page.get_by_role('button', name='Permissions for FC12 owner', exact=True).click()
             permissions_sheet = page.get_by_role('dialog', name='Permissions')
@@ -503,4 +595,5 @@ with sync_playwright() as playwright:
     expect(page.get_by_text('Loading alerts…', exact=True)).to_have_count(0)
     context.close()
     print('PASS new notifications appear in the open history through a background refresh')
+    verify_workspace_layout(browser)
     browser.close()

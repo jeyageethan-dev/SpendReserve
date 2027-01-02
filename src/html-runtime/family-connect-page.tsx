@@ -138,7 +138,7 @@ function PermissionPresets({ value, change, preset, onPreset }: {
 
 function FirstVisit({ connect, back }: { connect: () => void; back: () => void }) {
   return <>
-    <header className="fc-header"><h1><button className="ns-subpage-back" type="button" aria-label="Back" onClick={back}><ChevronLeft /></button>Family Connect</h1></header>
+    <header className="fc-header"><div className="fc-title"><button className="ns-subpage-back" type="button" aria-label="Back" onClick={back}><ChevronLeft /></button><h1>Family Connect</h1></div></header>
     <section className="fc-card fc-welcome">
       <span className="fc-welcome-icon"><Users /></span>
       <h2>Manage together, stay separate.</h2>
@@ -316,7 +316,7 @@ function FamilyPage({ options, entry, loadDirectory }: {
     <main className="fc-page fc-theme" ref={main}>
       {firstVisit ? <FirstVisit connect={startConnect} back={options.back} /> : (
         <header className="fc-header fc-page-heading">
-          <h1><button className="ns-subpage-back" type="button" aria-label="Back" onClick={options.back}><ChevronLeft /></button>Family Connect</h1>
+          <div className="fc-title"><button className="ns-subpage-back" type="button" aria-label="Back" onClick={options.back}><ChevronLeft /></button><h1>Family Connect</h1></div>
           <button className="fc-button fc-primary" type="button" onClick={startConnect}><Plus />Connect</button>
         </header>
       )}

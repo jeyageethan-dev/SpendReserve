@@ -1,9 +1,9 @@
 .fc-theme, #native-shell .fc-profile-switch {
-  --fc-page: #f5f7f6;
-  --fc-card: #fff;
+  --fc-page: var(--ns-bg, #e3e9e5);
+  --fc-card: var(--sd-surface, #f0f3f1);
   --fc-chrome: #ebf0ed;
   --fc-inset: #eef2ef;
-  --fc-line: #dfe7e1;
+  --fc-line: var(--sd-border, #ccd8d0);
   --fc-accent: #326b56;
   --fc-primary: #326b56;
   --fc-primary-text: #fff;
@@ -18,11 +18,8 @@
   --fc-avatar-2: #e5ded1;
 }
 html.dark .fc-theme, html.dark #native-shell .fc-profile-switch {
-  --fc-page: #050506;
-  --fc-card: #101012;
   --fc-chrome: #0d0d0f;
   --fc-inset: #0f1112;
-  --fc-line: #2b2d2e;
   --fc-accent: #a4cdb8;
   --fc-primary: #326b56;
   --fc-selected: #21342b;
@@ -40,16 +37,13 @@ html.dark .fc-theme, html.dark #native-shell .fc-profile-switch {
   height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 82px 0 calc(110px + env(safe-area-inset-bottom, 0px));
+  padding: calc(52px + var(--ns-page-top, 20px)) 0 calc(110px + env(safe-area-inset-bottom, 0px));
 }
 .fc-page {
   color: var(--fc-text);
   box-sizing: border-box;
-  max-width: calc(840px + 2 * var(--ns-page-gutter, 20px));
-  padding-inline: var(--ns-page-gutter, 20px);
-  margin-inline: auto;
   display: grid;
-  gap: 30px;
+  gap: 16px;
   line-height: 1.45;
   font-size: 16px;
   overflow-wrap: anywhere;
@@ -169,11 +163,10 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
 @media (max-width: 600px) {
   .fc-card { padding: 12px; }
   .fc-manage, .fc-choices { padding-block: 0; }
-  .fc-header h1 { font-size: 21px; }
   .fc-dialog { margin: auto auto 0; width: 100%; max-width: 100%; max-height: calc(100dvh - 40px); border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (min-width: 900px) {
-  .fc-workspace { padding: 99px 0 32px 220px; scrollbar-gutter: stable both-edges; }
+  .fc-workspace { padding: calc(52px + var(--ns-page-top, 20px)) 0 32px 220px; scrollbar-gutter: stable both-edges; }
 }
 #native-shell > .sd-native-header-pop:has([data-sd-account="family"]) {
   width: 248px !important;
@@ -225,11 +218,10 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
 #native-shell .fc-switch-copy { flex: 1; min-width: 0; }
 #native-shell .fc-switch-copy b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.fc-page-heading h1 { font-size: 32px; letter-spacing: -.035em; font-weight: 690; }
 .fc-page-heading .fc-primary { padding-inline: 18px; border-radius: 12px; }
 .fc-connections .fc-heading, .fc-activity .fc-heading { padding-inline: 2px; margin-bottom: 8px; }
 .fc-heading h2 { font-size: 15px; font-weight: 650; }
-.fc-connections-card, .fc-activity .fc-manage { padding-block: 0; border-radius: 17px; }
+.fc-connections-card, .fc-activity .fc-manage { padding-block: 0; border-radius: 12px; }
 .fc-connections-card { padding-inline: 22px; }
 .fc-activity .fc-manage > button + button { border-top: 1px solid var(--fc-line); }
 .fc-connection {
@@ -287,8 +279,6 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
 .fc-v6-dialog .fc-primary:disabled { background: var(--fc-inset); color: var(--fc-muted); opacity: 1; }
 
 @media (max-width: 899px) {
-  .fc-page-heading h1 { font-size: 26px; }
-  .fc-page { gap: 22px; }
   .fc-v6-dialog { margin: auto; max-height: calc(100dvh - 24px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px)); }
   .fc-v6-dialog > header, .fc-v6-body { padding-inline: 16px; }
   .fc-connections-card { padding-inline: 12px; }
@@ -302,7 +292,7 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
 .fc-connection .fc-direct-switch { width: 38px; flex: 0 0 38px; padding: 0; }
 .fc-connection .fc-direct-switch svg { display: block; width: 17px; height: 17px; }
 
-.fc-page .fc-header h1 { gap: 12px; }
+.fc-page .fc-title { display: flex; align-items: center; gap: 12px; }
 .fc-spinner { animation: fc-spin .7s linear infinite; }
 .fc-connection-menu [data-fc-switch] .fc-spinner { margin-inline-end: 7px; vertical-align: middle; }
 @keyframes fc-spin { to { transform: rotate(360deg); } }
