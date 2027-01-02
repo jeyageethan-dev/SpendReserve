@@ -31,6 +31,8 @@ test('backup and reminder messages contain no ledger balances, names, or amounts
 });
 test('sheet names and backup history selectors are bounded', () => {
   assert.ok(validManagedTitle('QA mirror'));
+  assert.ok(validManagedTitle('SRJeyaraman'));
+  assert.ok(validManagedTitle('SR Jeyaraman'));
   assert.equal(validManagedTitle(' '),false);
   assert.equal(validManagedTitle('line\nbreak'),false);
   assert.equal(validManagedTitle('x'.repeat(101)),false);
