@@ -64,14 +64,16 @@ def create_onboarding_fixture():
     email = 'fc13-onboarding-' + uuid4().hex + '@example.test'
     password = uuid4().hex + 'aB1!'
     data = {'email': email, 'password': password}
+    name = 'FC13 onboarding ' + uuid4().hex[:8]
     service = os.environ['SERVICE_ROLE_KEY']
     with urlopen(Request(local + '/auth/v1/admin/users', data=json.dumps({
-            **data, 'email_confirm': True, 'user_metadata': {'full_name': 'FC13 onboarding'},
+            **data, 'email_confirm': True, 'user_metadata': {'full_name': name},
     }).encode(), headers={'apikey': service, 'Authorization': 'Bearer ' + service, 'Content-Type': 'application/json'}), timeout=5):
         pass
     with urlopen(Request(local + '/auth/v1/token?grant_type=password', data=json.dumps(data).encode(),
                          headers={'apikey': anon, 'Content-Type': 'application/json'}), timeout=5) as response:
         fixture['onboarding'] = json.load(response)
+    return name
 
 
 def page_for(browser, actor, width, height, theme):
@@ -100,7 +102,7 @@ with sync_playwright() as playwright:
     use_webkit = os.environ.get('FC13_BROWSER') == 'webkit'
     browser = playwright.webkit.launch() if use_webkit else playwright.chromium.launch(
         headless=True, executable_path=os.environ.get('FC12_CHROMIUM_EXECUTABLE'))
-    create_onboarding_fixture()
+    onboarding_name = create_onboarding_fixture()
     context, page = page_for(browser, 'onboarding', 390, 900, 'light')
     page.goto(app + '?route=family-connect', wait_until='networkidle')
     expect(page.get_by_role('heading', name='Manage together, stay separate.')).to_be_visible()
@@ -132,10 +134,29 @@ with sync_playwright() as playwright:
     capture(page, 'desktop-profile')
     page.get_by_role('button', name='Family Connect').click()
     family = page.locator('#ns-family-connect')
-    expect(family.get_by_role('heading', name='Connected accounts')).to_be_visible()
-    expect(family.get_by_role('button', name='Switch account')).to_be_visible()
+    expect(family.get_by_role('heading', name='Connections')).to_be_visible()
+    expect(family.get_by_role('button', name='Permissions for FC12 owner')).to_be_visible()
     expect(page.locator('dialog[open]')).to_have_count(0)
     capture(page, 'desktop-light')
+    family.get_by_role('button', name='Permissions for FC12 owner').click()
+    access = page.get_by_role('dialog', name='Permissions')
+    expect(access.get_by_role('button', name='Shared with me')).to_have_attribute('aria-pressed', 'true')
+    expect(access.get_by_text('Only the account owner can change these permissions.')).to_be_visible()
+    capture(page, 'desktop-permissions-received')
+    access.get_by_role('button', name='Shared by me').click()
+    expect(access.get_by_role('heading', name='No access shared')).to_be_visible()
+    capture(page, 'desktop-permissions-shared')
+    access.get_by_role('button', name='Manage access').click()
+    editor = page.get_by_role('dialog', name='Manage access')
+    expect(editor.get_by_label('Access level')).to_have_value('none')
+    expect(editor.get_by_role('button', name='Save changes')).to_be_disabled()
+    capture(page, 'desktop-manage-no-access')
+    editor.get_by_label('Access level').select_option('contributor')
+    expect(editor.get_by_role('switch', name='View financial records')).to_be_checked()
+    expect(editor.get_by_role('switch', name='Add transactions')).to_be_checked()
+    expect(editor.get_by_role('switch', name='Edit transactions')).not_to_be_checked()
+    expect(editor.get_by_role('button', name='Send invitation')).to_be_disabled()
+    editor.get_by_role('button', name='Close').click()
     profile(page)
     expect(page.get_by_role('button', name='Sign out')).to_be_visible()
     profile(page)
@@ -166,8 +187,9 @@ with sync_playwright() as playwright:
     expect(dialog.get_by_role('switch', name='Delete transactions')).to_have_count(0)
     capture(page, 'desktop-permissions')
     page.keyboard.press('Escape')
+    family.get_by_label('More actions for FC12 owner').click()
     family.get_by_role('button', name='Switch account').click()
-    expect(family.get_by_text('Active account', exact=True)).to_be_visible()
+    expect(family.get_by_text('Connected · Active', exact=True)).to_be_visible()
     page.locator('#native-shell [data-page="Dashboard"]:visible').first.click()
     expect(page.locator('#ns-dashboard').get_by_text('FC12 owner cash', exact=True)).to_be_visible()
     expect(page.locator('#ns-dashboard').get_by_text('FC12 member cash', exact=True)).to_have_count(0)
@@ -188,6 +210,7 @@ with sync_playwright() as playwright:
                               response.request.post_data_json.get('action') == 'delegated_transaction') as save:
         page.locator('#ns-dashboard .c1x-sheet button[data-act="save"]').click()
     assert save.value.status == 200, save.value.text()
+    expect(page.locator('.sd109-toast-message')).to_have_text('Transaction saved')
     expect(page.locator('#ns-dashboard').get_by_text(expense_note, exact=True)).to_be_visible()
     page.locator('#native-shell [data-page="Transactions"]:visible').first.click()
     expect(page.locator('#ns-records')).to_be_visible()
@@ -216,10 +239,10 @@ with sync_playwright() as playwright:
     for name, width, height, theme in [('mobile-dark', 390, 844, 'dark'), ('tablet-light', 820, 1080, 'light')]:
         context, page = page_for(browser, 'member', width, height, theme)
         page.goto(app + '?route=family-connect', wait_until='networkidle')
-        expect(page.get_by_role('heading', name='Connected accounts')).to_be_visible()
+        expect(page.get_by_role('heading', name='Connections')).to_be_visible()
         capture(page, name)
         assert page.locator('.fc-workspace').evaluate('(e) => e.scrollWidth <= e.clientWidth'), 'Horizontal overflow'
-        assert page.locator('#ns-family-connect').evaluate('(e) => getComputedStyle(e).backgroundColor') == ('rgb(5, 5, 6)' if theme == 'dark' else 'rgb(227, 233, 229)')
+        assert page.locator('#ns-family-connect').evaluate('(e) => getComputedStyle(e).backgroundColor') == ('rgb(5, 5, 6)' if theme == 'dark' else 'rgb(245, 247, 246)')
         if name == 'mobile-dark':
             profile(page)
             menu = page.locator('#native-shell > .sd-native-header-pop')
@@ -237,17 +260,22 @@ with sync_playwright() as playwright:
             expect(page.locator('#native-shell .ns-bottom [data-pop="add"]')).to_be_visible()
             page.locator('#native-shell [data-page="Lend & Borrow"]:visible').first.click()
             expect(page.locator('.sd109-toast-message')).to_have_text('Access denied')
-            expect(page.get_by_role('heading', name='Connected accounts')).to_be_visible()
+            toast_node = page.locator('.sd109-toast')
+            toast_node.evaluate('element => Promise.all(element.getAnimations().map(animation => animation.finished))')
+            toast = toast_node.bounding_box()
+            add = dock.locator('.ns-add-circle').bounding_box()
+            assert toast['y'] + toast['height'] <= add['y'] - 6
+            capture(page, 'mobile-access-denied')
+            expect(page.get_by_role('heading', name='Connections')).to_be_visible()
         context.close()
         print(f'PASS {name} theme, direct route and layout')
     context, page = page_for(browser, 'owner', 1400, 1040, 'light')
     page.goto(app + '?route=family-connect', wait_until='networkidle')
-    page.get_by_role('button', name='Manage FC12 member', exact=True).first.click()
-    expect(page.get_by_role('heading', name='FC12 member · Account access', exact=True)).to_be_visible()
-    member_header = page.locator('.fc-permission-panel > header')
-    coords = member_header.locator('h2').bounding_box()
-    avatar_coords = member_header.locator('.fc-avatar').bounding_box()
-    assert 0 <= coords['x'] - (avatar_coords['x'] + avatar_coords['width']) <= 16, 'Account name is separated from its avatar'
+    page.get_by_label('More actions for FC12 member', exact=True).click()
+    page.get_by_role('button', name='Manage access', exact=True).click()
+    editor = page.get_by_role('dialog', name='Manage access')
+    expect(editor.get_by_text('FC12 member', exact=True)).to_be_visible()
+    expect(editor.get_by_role('button', name='Save changes')).to_be_disabled()
     read_access = page.get_by_role('switch', name='View financial records')
     expect(read_access).to_be_checked()
     expect(read_access.locator('+ .fc-toggle-track')).to_have_css('background-color', 'rgb(50, 107, 86)')
@@ -258,13 +286,21 @@ with sync_playwright() as playwright:
     assert abs((label_bounds['y'] + label_bounds['height'] / 2) - (track_bounds['y'] + track_bounds['height'] / 2)) <= 1
     page.get_by_role('switch', name='Edit transactions').uncheck()
     page.get_by_role('switch', name='Delete transactions').uncheck()
-    expect(page.get_by_role('button', name='Save permissions')).to_be_visible()
+    expect(page.get_by_role('button', name='Save changes')).to_be_visible()
     lending_access = page.get_by_role('switch', name='View lending and borrowing')
     expect(lending_access).to_be_visible()
-    lending_access.check()
-    page.get_by_role('button', name='Save permissions').click()
-    expect(page.locator('.sd109-toast-message')).to_have_text('Permissions saved.')
+    expect(lending_access).not_to_be_checked()
+    page.get_by_role('button', name='Save changes').click()
+    toast = page.locator('.sd109-toast')
+    expect(toast).to_have_text('Permissions saved.')
+    expect(page.get_by_role('dialog', name='Permissions').get_by_role('button', name='Shared by me')).to_have_attribute('aria-pressed', 'true')
+    toast.evaluate('element => Promise.all(element.getAnimations().map(animation => animation.finished))')
+    box = toast.bounding_box()
+    assert box is not None and 15 <= 1040 - box['y'] - box['height'] <= 30
+    assert 785 <= box['x'] + box['width'] / 2 <= 835
     capture(page, 'desktop-member-access')
+    toast.get_by_role('button', name='Dismiss notification').click()
+    expect(toast).to_be_hidden()
     context.close()
     print('PASS owner member details and permission toggles')
     owner_id = fixture['owner']['user']['id']
@@ -288,6 +324,7 @@ with sync_playwright() as playwright:
     api_request('owner', 'update_permissions', connection_id=connection['id'], permissions={**view, 'lending': True})
     context, page = page_for(browser, 'member', 1400, 1040, 'light')
     page.goto(app + '?route=family-connect', wait_until='networkidle')
+    page.locator('#ns-family-connect').get_by_label('More actions for FC12 owner').click()
     page.locator('#ns-family-connect').get_by_role('button', name='Switch account').click()
     expect(page.locator('html')).to_have_class(__import__('re').compile('fc-shared'))
     page.locator('#native-shell [data-page="Dashboard"]:visible').first.click()
@@ -340,9 +377,7 @@ with sync_playwright() as playwright:
     profile(page)
     expect(page.locator('#native-shell .sd-native-profile').get_by_text('Renamed in Settings', exact=True)).to_be_visible()
     page.locator('#native-shell [data-sd-account="family"]').click()
-    expect(page.locator('#ns-family-connect .fc-personal').first.get_by_role('heading', name='Renamed in Settings')).to_be_visible()
-    profile(page)
-    profile(page)
+    expect(page.locator('#ns-family-connect').get_by_role('heading', name='Connections')).to_be_visible()
     page.locator('#native-shell [data-page="Dashboard"]:visible').first.click()
     carry = page.get_by_role('dialog', name='Continue yesterday’s balance?')
     expect(carry).to_be_visible()
@@ -352,7 +387,7 @@ with sync_playwright() as playwright:
     print('PASS saved profile name across account surfaces and yesterday carry prompt on Dashboard return')
     context, page = page_for(browser, 'member', 390, 844, 'light')
     page.goto(app + '?route=settings&sub=inbox', wait_until='networkidle')
-    request_card = page.locator('#sr-inbox article').filter(has_text='FC13 onboarding requested access')
+    request_card = page.locator('#sr-inbox article').filter(has_text=f'{onboarding_name} requested access')
     request_card.get_by_role('button', name='Accept').click()
     page.get_by_role('dialog', name='Review access').get_by_role('button', name='Accept connection').click()
     expect(page.locator('.sd109-toast-message')).to_have_text('Connection accepted.')
@@ -360,4 +395,22 @@ with sync_playwright() as playwright:
     assert 'route=settings&sub=inbox' in page.url
     context.close()
     print('PASS mobile invitation acceptance stays in Notification history')
+    context, page = page_for(browser, 'owner', 390, 844, 'light')
+    page.goto(app + '?route=family-connect', wait_until='networkidle')
+    page.get_by_role('button', name='Permissions for FC12 member', exact=True).click()
+    page.get_by_role('button', name='Shared by me').click()
+    page.get_by_role('button', name='Manage access').click()
+    editor = page.get_by_role('dialog', name='Manage access')
+    editor.get_by_label('Access level').select_option('none')
+    editor.get_by_role('button', name='Save changes').click()
+    expect(page.get_by_role('heading', name='No access shared')).to_be_visible()
+    expect(page.locator('.sd109-toast')).to_have_text('Permissions saved.')
+    try:
+        api_request('member', 'projection', owner_id=owner_id, scope='native')
+        raise AssertionError('Read access remained after saving No access')
+    except HTTPError as failure:
+        assert failure.code == 403
+    capture(page, 'mobile-no-access-saved')
+    context.close()
+    print('PASS saving No access removes the member’s projection access')
     browser.close()

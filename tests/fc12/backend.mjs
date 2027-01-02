@@ -383,7 +383,9 @@ if (process.env.UI_FIXTURE_PATH && revoked) {
   }
   const signout_member = await user('signout-member');
   const workspace = await getWorkspace(member);
-  assert.equal(expect(await ownerSave(signout_member, null, { ...workspace, owner: signout_member.user.email }), 200), 'saved');
+  assert.equal(expect(await ownerSave(signout_member, null, {
+    ...workspace, owner: signout_member.user.email, profile: { ...workspace.profile, name: 'FC12 signout member' },
+  }), 200), 'saved');
   for (const actor of [member, signout_member]) {
     const { invite_token } = expect(await api(prefix, owner, 'create_invitation', {
       email: actor.user.email, permissions: all,

@@ -82,9 +82,9 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     const id = input.id + '-error'; let text = $<HTMLElement>('#' + id);
     if (!text) { text = document.createElement('div'); text.id = id; text.className = 'sd5-field-error'; input.parentElement!.after(text); }
     text.textContent = message; input.setAttribute('aria-invalid', String(Boolean(message))); input.setAttribute('aria-describedby', id);
-    if (message && !input.hidden) { input.focus({preventScroll:true}); input.scrollIntoView({block:'nearest'}); }
+    if (message && !input.hidden) { input.focus({preventScroll:true}); input.scrollIntoView({block:'nearest'}); notify(message, false); }
   };
-  const formError = (message: string) => { const n = $('#sd5error'); if (n) { n.textContent = message; n.setAttribute('role','alert'); } };
+  const formError = (message: string) => { const n = $('#sd5error'); if (n) n.textContent = message; if (message) notify(message, false); };
 
   // Seed demo fixture data only when ?demo=1 is explicitly requested. Normal
   // runtime starts data-driven with zero transactions and no preset budget.

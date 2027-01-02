@@ -1861,10 +1861,13 @@ async function start() {
     if (account) {
       const copy = account.querySelector('b')!;
       const avatar = account.querySelector('.sd-native-profile-avatar')!;
-      const subtitle = account.querySelector<HTMLElement>(':scope > div > span')!;
-      if (copy.textContent !== displayName) copy.textContent = copy.title = displayName;
-      if (avatar.textContent !== initial) avatar.textContent = initial;
-      const label = familyAvailable ? 'Personal account' : profile?.email || 'Personal account';
+      const subtitle = copy.parentElement!.querySelector('span')!;
+      const viewed = account.querySelector('.fc-switch-toggle') ? shared?.selected() : undefined;
+      const accountName = viewed?.name || displayName;
+      if (copy.textContent !== accountName) copy.textContent = copy.title = accountName;
+      const accountInitial = accountName.charAt(0).toUpperCase();
+      if (avatar.textContent !== accountInitial) avatar.textContent = accountInitial;
+      const label = viewed ? 'Shared account' : familyAvailable ? 'Personal account' : profile?.email || 'Personal account';
       if (subtitle.textContent !== label) subtitle.textContent = subtitle.title = label;
     }
   };
@@ -2128,12 +2131,15 @@ async function start() {
       toggle.setAttribute('aria-label', 'Switch account');
       toggle.setAttribute('aria-controls', list.id);
       toggle.setAttribute('aria-expanded', 'false');
-      toggle.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+      const identity = menu.querySelector('.sd-native-profile')!;
+      toggle.append(...identity.childNodes);
+      toggle.insertAdjacentHTML('beforeend', '<span class="fc-switch-mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h16m-4-4 4 4-4 4M21 17H5m4-4-4 4 4 4"/></svg>Switch</span>');
       toggle.onclick = () => {
         list.hidden = !list.hidden;
         toggle.setAttribute('aria-expanded', String(!list.hidden));
       };
-      menu.querySelector('.sd-native-profile')?.append(toggle);
+      identity.append(toggle);
+      syncHeaderMeta();
       [personalMember(), ...members].forEach((member, index) => {
         const button = document.createElement('button');
         button.type = 'button';

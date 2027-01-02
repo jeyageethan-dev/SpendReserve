@@ -271,7 +271,9 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
       const category = root.querySelector<HTMLSelectElement>('#m15cat')?.value || '';
       if (!current || !name || !category || !Number.isFinite(amount) || amount <= 0) {
         const error = root.querySelector<HTMLElement>('.sheet .error');
-        if (error) error.textContent = 'Enter a valid name, amount and category.';
+        const message = 'Enter a valid name, amount and category.';
+        if (error) error.textContent = message;
+        notify(message, false);
         return;
       }
       if (button.disabled) return;
