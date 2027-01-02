@@ -12,8 +12,12 @@ const fromBase64Url = (value: string) => {
 
 // APP_ORIGIN includes the GitHub Pages path for post-OAuth redirects. CORS
 // compares only a URL origin (scheme + host + port), never a path.
+const appOriginForProject = (supabaseUrl: string | undefined, configured: string | undefined) =>
+  supabaseUrl?.replace(/\/$/, '') === 'https://nlomzcogrzaejbwnhmjx.supabase.co'
+    ? 'https://jeyageethan-dev.github.io'
+    : configured;
 const corsOrigin = (() => {
-  const appOrigin = Deno.env.get('APP_ORIGIN');
+  const appOrigin = appOriginForProject(Deno.env.get('SUPABASE_URL'), Deno.env.get('APP_ORIGIN'));
   if (!appOrigin) return 'https://jeyageethan-dev.github.io';
   try {
     if (/^https?:\/\//i.test(appOrigin)) return new URL(appOrigin).origin;
@@ -43,7 +47,7 @@ export const getConfig = () => {
   // to rename it or ever expose it to the browser.
   const clientSecret = Deno.env.get('GOOGLE_SHEETS_OAUTH_CLIENT_SECRET') || Deno.env.get('GOOGLE_CLIENT_SECRET');
   const tokenKey = Deno.env.get('GOOGLE_SHEETS_TOKEN_ENCRYPTION_KEY');
-  const appOrigin = Deno.env.get('APP_ORIGIN');
+  const appOrigin = appOriginForProject(supabaseUrl, Deno.env.get('APP_ORIGIN'));
   const databaseUrl = Deno.env.get('SUPABASE_DB_URL');
   if (!supabaseUrl || !anonKey || !serviceRoleKey || !clientId || !clientSecret || !tokenKey || !appOrigin || !databaseUrl) return null;
   return { supabaseUrl, anonKey, serviceRoleKey, clientId, clientSecret, tokenKey, appOrigin: appOrigin.replace(/\/$/, ''), databaseUrl };

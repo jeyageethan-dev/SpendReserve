@@ -495,7 +495,7 @@ export default defineConfig(({ mode, command }) => {
   const singleWorkspace = isolatedFc12;
   return {
     base: mode === 'production' || releaseRehearsal || productionRollout || hostedFc12 ? './' : '/',
-    plugins: [releaseRehearsal && releaseRehearsalEntry, (singleWorkspace || productionRollout || hostedFc12) && sourceWorkspaceEntry, hostedFc12 && sourceCleanAuthentication, hostedFc12 && sourceLegalEntry, sourceFoundationEntry, nativeStageDevEntry, react(), nativeShellPreview, nativeShellFavicon, nativeDashboardRuntime, nativeRecordsRuntime, nativeAnalyticsRuntime, nativeLendingRuntime, nativeSettingsRuntime, nativeIntegrationsRuntime, nativeAuthenticationRuntime],
+    plugins: [releaseRehearsal && releaseRehearsalEntry, (singleWorkspace || productionRollout || hostedFc12) && sourceWorkspaceEntry, (productionRollout || hostedFc12) && sourceCleanAuthentication, hostedFc12 && sourceLegalEntry, sourceFoundationEntry, nativeStageDevEntry, react(), nativeShellPreview, nativeShellFavicon, nativeDashboardRuntime, nativeRecordsRuntime, nativeAnalyticsRuntime, nativeLendingRuntime, nativeSettingsRuntime, nativeIntegrationsRuntime, nativeAuthenticationRuntime],
     build: {
       copyPublicDir: !singleWorkspace && !hostedFc12,
       // The existing React entry remains the rollback/regression path. The

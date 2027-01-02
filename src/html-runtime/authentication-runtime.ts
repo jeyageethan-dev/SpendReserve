@@ -1,4 +1,5 @@
-import { isAuthStage, isDraftStage, stageClient, stageUrl, enterStageShell, stageError, stageAuthRedirect } from './auth-stage';
+import { isAuthStage, isDraftStage, stageClient, stageUrl, enterStageShell, stageError, stageAuthRedirect, productionWorkspaceBuild } from './auth-stage';
+import { GOOGLE_SCOPES } from '../lib/workspaceAuth';
 import { clearSignatureToast } from './signature-toast';
 import './authentication-runtime.css';
 import '../../reserve.css';
@@ -326,7 +327,10 @@ function install() {
       submitting = true;
       setGoogleBusy('Connecting to Google…');
       const failed = (error: unknown) => { submitting = false; setGoogleBusy(null); setNotice(stageError(error),'error'); };
-      void Promise.resolve().then(() => stageClient().auth.signInWithOAuth({provider:'google',options:{redirectTo:stageAuthRedirect()}})).then(({error})=>{if(error) failed(error);}).catch(failed);
+      const options = productionWorkspaceBuild
+        ? { redirectTo: stageAuthRedirect(), scopes: GOOGLE_SCOPES, queryParams: { access_type: 'offline', prompt: 'consent' } }
+        : { redirectTo: stageAuthRedirect() };
+      void Promise.resolve().then(() => stageClient().auth.signInWithOAuth({provider:'google',options})).then(({error})=>{if(error) failed(error);}).catch(failed);
     } else if (a === 'terms') {
       if (dialog?.open) dialog.close();
       location.href = new URL((location.pathname.startsWith('/SpendReserve/') ? '/SpendReserve/terms.html' : './terms.html')+'?from=authentication'+(live?'&stage=auth'+(isDraftStage()?'&draft=1':''):''),location.href).href;
@@ -443,7 +447,22 @@ function install() {
       if(error){setGoogleBusy(null);setNotice(stageError(error),'error');return;}
       if(recoveryAuthorized){go('reset','replace');return;}
       if(page==='reset'){setNotice('Open your password recovery email in this browser.','info');return;}
-      if(data.session) { setGoogleBusy('Signing you in…'); await enterStageShell(); return; }
+      if (data.session) {
+        setGoogleBusy('Signing you in…');
+        // The session adapter strips Google credentials from persistent storage.
+        // Use the in-memory callback parameters after Supabase verifies sign-in.
+        const refreshToken = data.session.provider_refresh_token ?? callbackParams.get('provider_refresh_token');
+        if (productionWorkspaceBuild && returningFromAuth && refreshToken) {
+          // Google integrations are optional. The sign-in must still finish
+          // if consent was partial or the provider is temporarily unavailable.
+          await c.functions.invoke('google-sheets-oauth', {
+            body: { action: 'adopt_login', refreshToken },
+            signal: AbortSignal.timeout(7000),
+          }).catch(() => undefined);
+        }
+        await enterStageShell();
+        return;
+      }
       setGoogleBusy(null);
       if (returningFromAuth) setNotice('Sign-in was not completed. Please try again.','error');
     }).catch(error=>{booting=false;setGoogleBusy(null);setNotice(stageError(error),'error');});

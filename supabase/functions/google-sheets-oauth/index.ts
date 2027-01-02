@@ -1,6 +1,6 @@
 import { adminClient, corsHeaders, decryptSecret, encryptSecret, getConfig, json, randomUrlToken, sha256, verifiedUser, withSecureDatabase } from '../_shared/googleSheetsSecure.ts';
+import { verifyGoogleIntegrationGrant, integrationScopes as scopes } from './login-grant.ts';
 
-const scopes = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive.file'];
 // Keep OAuth observability useful without ever logging a code, state, token,
 // user identifier, Google response, or database error text.
 const callbackEvent = (stage: 'state_unavailable' | 'cancelled' | 'state_decrypt_failed' | 'token_exchange_failed' | 'token_persist_failed') =>
@@ -10,8 +10,8 @@ const callbackEvent = (stage: 'state_unavailable' | 'cancelled' | 'state_decrypt
 // validated the state and exchanged the code.
 const nativeReturnPath = '/SpendReserve/app/';
 const returnToApp = (appOrigin: string, stored: unknown, status: string) => {
-  const isNative = stored === appOrigin + nativeReturnPath || stored === appOrigin + '/SpendReserve/app/';
   const configuredApp = new URL(appOrigin + '/');
+  const isNative = stored === configuredApp.origin + nativeReturnPath;
   const defaultPath = configuredApp.origin === 'https://jeyageethan-dev.github.io'
     && configuredApp.pathname === '/' ? '/SpendReserve/' : configuredApp.pathname;
   const target = new URL(isNative ? nativeReturnPath : defaultPath, configuredApp);
@@ -33,6 +33,7 @@ Deno.serve(async (request) => {
   const db = adminClient(config);
 
   if (url.pathname.endsWith('/callback')) {
+    if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
     const code = url.searchParams.get('code');
     const state = url.searchParams.get('state');
     const oauthError = url.searchParams.get('error');
@@ -70,6 +71,9 @@ Deno.serve(async (request) => {
     try {
       const encrypted = await encryptSecret(tokenSet.refresh_token, config.tokenKey);
       const grantedScopes = typeof tokenSet.scope === 'string' ? tokenSet.scope.split(' ').filter(Boolean) : scopes;
+      if (!scopes.every(scope => grantedScopes.includes(scope))) {
+        return returnToApp(config.appOrigin, row.redirect_origin, 'reconnect_required');
+      }
       const saved = await withSecureDatabase(config, async (database) => {
         const result = await database.queryObject`
           with active_state as (
@@ -95,6 +99,32 @@ Deno.serve(async (request) => {
   const user = await verifiedUser(request, config);
   if (!user) return json({ error: 'unauthorized' }, 401);
   const payload = await request.json().catch(() => ({}));
+  if (payload?.action === 'adopt_login') {
+    const refreshToken = payload.refreshToken;
+    const subject = user.identities?.find(identity => identity.provider === 'google')?.id;
+    if (!subject || typeof refreshToken !== 'string' || !refreshToken.trim() || refreshToken.length > 4096) {
+      return json({ connected: false });
+    }
+    try {
+      const existing = await withSecureDatabase(config, async database =>
+        (await database.queryObject<{ status: string }>`
+          select status from private.google_sheets_connections where user_id = ${user.id}
+        `).rows[0]);
+      if (existing) return json({ connected: existing.status === 'connected' });
+      const grant = await verifyGoogleIntegrationGrant(config, refreshToken, subject);
+      if (!grant) return json({ connected: false });
+      const encrypted = await encryptSecret(refreshToken, config.tokenKey);
+      const inserted = await withSecureDatabase(config, async database => (await database.queryObject`
+        insert into private.google_sheets_connections (user_id, refresh_token_ciphertext, refresh_token_iv, encryption_key_version, granted_scopes, status)
+        values (${user.id}, ${encrypted.ciphertext}, ${encrypted.iv}, 1, ${grant}, 'connected')
+        on conflict (user_id) do nothing
+        returning user_id
+      `).rows.length === 1);
+      return json({ connected: inserted });
+    } catch {
+      return json({ error: 'connection_status_unavailable' }, 503);
+    }
+  }
   if (payload.action === 'status') {
     const readStatus = () => withSecureDatabase(config, async (database) => {
       const result = await database.queryObject<{ status: string; connected_at: string; updated_at: string; granted_scopes: string[] }>
@@ -169,7 +199,15 @@ Deno.serve(async (request) => {
   authUrl.searchParams.set('include_granted_scopes', 'false');
   // A replacement connection must show the chooser. The existing encrypted
   // connection remains intact until this state/PKCE-validated exchange succeeds.
-  authUrl.searchParams.set('prompt', 'select_account consent');
+  const hasConnection = await withSecureDatabase(config, async database =>
+    (await database.queryObject`select 1 from private.google_sheets_connections
+      where user_id = ${user.id} and status = 'connected'`).rows.length > 0).catch(() => true);
+  if (!hasConnection && user.email_confirmed_at && user.email) {
+    authUrl.searchParams.set('login_hint', user.email);
+    authUrl.searchParams.set('prompt', 'consent');
+  } else {
+    authUrl.searchParams.set('prompt', 'select_account consent');
+  }
   authUrl.searchParams.set('state', state);
   authUrl.searchParams.set('code_challenge', challenge);
   authUrl.searchParams.set('code_challenge_method', 'S256');

@@ -1,0 +1,4 @@
+# Google returns to this function without a Supabase session. The handler
+# verifies one-time OAuth state on callbacks and the user on every API action.
+[functions.google-sheets-oauth]
+verify_jwt = false
