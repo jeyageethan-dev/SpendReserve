@@ -239,13 +239,13 @@ function FamilyPage({ options, entry, updateDirectory }: {
   const close = () => { if (!busy) { setDialog(null); setError(''); } };
   const openDialog = (next: typeof dialog) => { setError(''); setDialog(next); };
   const openMember = (connected: FamilyMember, next: 'permissions' | 'manage' | 'disconnect') => {
+    if (next !== 'permissions' && !connected.theirs) return;
     setMemberId(connected.id);
-    setPermissionTab(next === 'permissions' ? 'received' : 'shared');
-    if (next === 'manage') {
-      const existing = connected.theirs?.permissions ?? noAccess;
+    setPermissionTab(next === 'permissions' && connected.mine ? 'received' : 'shared');
+    if (next === 'manage' && connected.theirs) {
+      const existing = connected.theirs.permissions;
       setEditing(existing);
       setAccessLevel(accessLevels.find(level => samePermissions(level.permissions, existing))?.key ?? 'custom');
-      setEmail('');
     }
     openDialog(next);
   };
@@ -274,22 +274,18 @@ function FamilyPage({ options, entry, updateDirectory }: {
 
   const saveAccess = async (event: FormEvent) => {
     event.preventDefault();
-    if (!member || !dirty || busy || (!member.theirs && !validEmail)) return;
+    const connection = member?.theirs;
+    if (!member || !connection || !dirty || busy) return;
     if (editing.delete && !shared.delete && !await confirmStageAction({
       title: 'Allow transaction deletion?', message: `${member.name} will be able to delete permitted transactions in your account.`,
       confirmLabel: 'Allow deletion', destructive: true,
     })) return;
-    const connection = member.theirs;
     run(async () => {
-      if (connection) {
-        await saveFamilyPermissions(connection.id, editing);
-        setDirectory(current => current && { ...current, connections: current.connections.map(item =>
-          item.id === connection.id ? { ...item, permissions: editing } : item) });
-        openDialog('permissions');
-      } else {
-        await sendFamilyRequest(email.trim(), 'share', editing);
-      }
-    }, connection ? 'Permissions saved.' : 'Invitation submitted.', !connection);
+      await saveFamilyPermissions(connection.id, editing);
+      setDirectory(current => current && { ...current, connections: current.connections.map(item =>
+        item.id === connection.id ? { ...item, permissions: editing } : item) });
+      openDialog('permissions');
+    }, 'Permissions saved.');
   };
 
   return (
@@ -317,23 +313,24 @@ function FamilyPage({ options, entry, updateDirectory }: {
                 <small><Link2 />{options.selected() === connected.id ? 'Connected · Active' : 'Connected'}</small></div>
               <button type="button" className="fc-button fc-outline" onClick={() => openMember(connected, 'permissions')}
                 aria-label={`Permissions for ${connected.name}`}><ShieldCheck />Permissions</button>
-              <details className="fc-connection-more" onKeyDown={event => {
-                if (event.key !== 'Escape' || !event.currentTarget.open) return;
-                event.stopPropagation();
-                event.currentTarget.open = false;
-                event.currentTarget.querySelector('summary')?.focus();
-              }}>
-                <summary aria-label={`More actions for ${connected.name}`}><Ellipsis /></summary>
-                <div className="fc-connection-menu" onClick={event => { event.currentTarget.closest('details')!.open = false; }}>
-                  <button type="button" onClick={() => openMember(connected, 'manage')}>Manage access</button>
-                  {connected.mine?.permissions.read && options.selected() !== connected.id &&
-                    <button type="button" onClick={() => run(() => options.switchAccount(connected))}>Switch account</button>}
-                  {options.selected() === connected.id && <button type="button" onClick={() =>
-                    run(() => options.switchAccount({ id: options.actorId, name: options.actorName() }))}>Return to personal</button>}
-                  <button type="button" onClick={() => connected.theirs ? openMember(connected, 'disconnect')
-                    : main.current && showSignatureToast(main.current, 'Access denied', false, 'warning')}>Disconnect account</button>
-                </div>
-              </details>
+              {(connected.theirs || connected.mine?.permissions.read || options.selected() === connected.id) &&
+                <details className="fc-connection-more" onKeyDown={event => {
+                  if (event.key !== 'Escape' || !event.currentTarget.open) return;
+                  event.stopPropagation();
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector('summary')?.focus();
+                }}>
+                  <summary aria-label={`More actions for ${connected.name}`}><Ellipsis /></summary>
+                  <div className="fc-connection-menu" onClick={event => { event.currentTarget.closest('details')!.open = false; }}>
+                    {connected.theirs && <button type="button" onClick={() => openMember(connected, 'manage')}>Manage access</button>}
+                    {connected.mine?.permissions.read && options.selected() !== connected.id &&
+                      <button type="button" onClick={() => run(() => options.switchAccount(connected))}>Switch account</button>}
+                    {options.selected() === connected.id && <button type="button" onClick={() =>
+                      run(() => options.switchAccount({ id: options.actorId, name: options.actorName() }))}>Return to personal</button>}
+                    {connected.theirs && <button type="button" className="fc-disconnect-action"
+                      onClick={() => openMember(connected, 'disconnect')}>Disconnect account</button>}
+                  </div>
+                </details>}
             </div>)}
           </div>
         </section>
@@ -373,8 +370,8 @@ function FamilyPage({ options, entry, updateDirectory }: {
           <p className="fc-access-context">{permissionTab === 'received' ? 'Access to the connected account' : 'Access to my personal account'}</p>
           {permissionTab === 'shared' && !shared.read ? <div className="fc-access-empty">
             <span className="fc-icon-tile"><LockKeyhole /></span><h3>No access shared</h3>
-            <p>No permissions have been granted to this connection.</p>
-            <button type="button" className="fc-access-link" onClick={() => openMember(member, 'manage')}>Manage access</button>
+            <p>You’re currently sharing no access to your personal account with {member.name}.</p>
+            {member.theirs && <button type="button" className="fc-access-link" onClick={() => openMember(member, 'manage')}>Manage access</button>}
           </div> : <>
             <PermissionRows value={permissionTab === 'received' ? member.mine?.permissions ?? noAccess : shared} />
             {permissionTab === 'received'
@@ -383,7 +380,7 @@ function FamilyPage({ options, entry, updateDirectory }: {
           </>}
         </div>
       </Modal>}
-      {member && dialog === 'manage' && <Modal key="manage-access" title="Manage access" subtitle={member.name} close={close}>
+      {member?.theirs && dialog === 'manage' && <Modal key="manage-access" title="Manage access" subtitle={member.name} close={close}>
         <form className="fc-v6-body fc-access-editor" onSubmit={saveAccess}>
           <div className="fc-share-context"><span className="fc-icon-tile"><ShieldCheck /></span>
             <div><strong>Personal account</strong><p>Choose what this connection can access.</p></div></div>
@@ -399,21 +396,16 @@ function FamilyPage({ options, entry, updateDirectory }: {
             setEditing(next);
             setAccessLevel(accessLevels.find(level => samePermissions(level.permissions, next))?.key ?? 'custom');
           }} />
-          {!member.theirs && editing.read && <label className="fc-email">Family member’s registered email
-            <input type="email" value={email} onChange={event => setEmail(event.target.value)} required />
-          </label>}
           {editing.delete && !shared.delete && <p className="fc-feedback">This connection will be able to delete transactions in your personal account.</p>}
           {error && <p className="fc-feedback">{error}</p>}
           <footer className="fc-editor-actions">
             <button type="button" className="fc-button fc-outline" disabled={busy} onClick={() => openDialog('permissions')}>Cancel</button>
-            <button type="submit" className="fc-button fc-primary" disabled={busy || !dirty || (!member.theirs && !validEmail)}>
-              {member.theirs || !editing.read ? 'Save changes' : 'Send invitation'}
-            </button>
+            <button type="submit" className="fc-button fc-primary" disabled={busy || !dirty}>Save changes</button>
           </footer>
         </form>
       </Modal>}
       {member?.theirs && dialog === 'disconnect' && <Modal title="Disconnect account" subtitle={member.name} close={close}>
-        <div className="fc-v6-body"><p>{member.name} will lose access to your personal account.</p>
+        <div className="fc-v6-body"><p>This removes the access you granted {member.name} to your personal account.{member.mine?.permissions.read && ` You’ll keep the access ${member.name} shared with you.`}</p>
           <footer className="fc-editor-actions">
             <button type="button" className="fc-button fc-outline" onClick={close} disabled={busy}>Cancel</button>
             <button type="button" className="fc-button fc-danger" onClick={() =>

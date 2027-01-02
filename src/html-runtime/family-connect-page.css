@@ -248,7 +248,7 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
 .fc-connection-more summary:hover, .fc-connection-menu button:hover { background: var(--fc-inset); }
 .fc-connection-menu { z-index: 2; position: absolute; inset-inline-end: 0; min-width: 156px; padding: 4px; border: 1px solid var(--fc-line); border-radius: 12px; background: var(--fc-card); box-shadow: 0 8px 24px #172b2212; }
 .fc-connection-menu button { width: 100%; white-space: nowrap; text-align: start; padding: 8px; border: 0; border-radius: 7px; background: transparent; font-size: 13px; }
-.fc-connection-menu button:last-child { color: var(--fc-danger); }
+.fc-connection-menu .fc-disconnect-action { color: var(--fc-danger); }
 
 .fc-v6-dialog { width: min(545px, calc(100% - 32px)); padding: 0; border-radius: 22px; background: var(--fc-card); box-shadow: 0 24px 60px #172b221c; }
 .fc-v6-dialog[open] { display: block; }
@@ -281,7 +281,6 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
 .fc-share-context p, .fc-history small { color: var(--fc-muted); font-size: 13px; }
 .fc-level { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 16px; font-weight: 650; }
 .fc-level select { min-width: 140px; min-height: 29px; padding-inline: 7px; border: 1px solid var(--fc-line); border-radius: 6px; background: var(--fc-card); color: var(--fc-text); font: inherit; font-weight: 500; }
-.fc-access-editor .fc-email { margin-top: 16px; }
 .fc-editor-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 23px; }
 .fc-history .fc-history-row + .fc-history-row { border-top: 1px solid var(--fc-line); }
 .fc-history .fc-history-row small { display: block; }
