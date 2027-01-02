@@ -30,7 +30,7 @@ html,body{width:100%;height:100%;min-height:100dvh;margin:0!important;padding:0!
   <script type="module" crossorigin src="./assets/webPush-CR5wNd1C.js"></script>
   <script type="module" crossorigin src="./assets/application-engine-DuUCmVBC.js"></script>
   <script type="module" crossorigin src="./assets/shared-contextual-add-BGmSNy-Q.js"></script>
-  <script type="module" crossorigin src="./assets/settings-runtime-D7R_-JH2.js"></script>
+  <script type="module" crossorigin src="./assets/settings-runtime-DMu-guX-.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/shared-native-ui-q-lIeeKN.css">
   <link rel="stylesheet" crossorigin href="./assets/shared-contextual-add-fcdP57po.css">
   <link rel="stylesheet" crossorigin href="./assets/settings-runtime-BsG4BnIn.css">
@@ -87,7 +87,7 @@ if(page==='settings')return '<h1>Settings</h1>'+group('<button class="entry" dat
 +label('Account &amp; privacy')+group(link('Sign out','signout','logout')+link('Delete all local data','localclear','trash').replace('class="entry"','class="entry danger"'))
 ;
 if(page==='transfer')return '<h1>Import &amp; export</h1><section id="sr-transfer"><div class="sr-tabs"><button data-a="sr-export" aria-pressed="true">Export</button><button data-a="sr-import" aria-pressed="false">Import</button></div><div data-export-panel>'+group('<label class="entry">Month<select aria-label="Month" id="sr-month"></select></label><div class="entry">Format<div class="sr-tabs"><button data-a="sr-pdf" aria-pressed="true">PDF</button><button data-a="sr-xlsx" aria-pressed="false">Excel</button><button data-a="sr-csv" aria-pressed="false">CSV</button></div></div>'+fact('Records','<span id="sr-count"></span>'))+'<button class="sr-green" data-a="pdfexport">Print / Save PDF</button></div><div data-import-panel hidden>'+group(link('Excel workbook','xlsximport','file','XLSX')+link('CSV file','csvimport','upload','CSV'))+note('Review before import. Duplicate IDs are skipped. Use Backup &amp; restore for linked entries, receipts and loans.')+'</div></section>';
-if(page==='inbox')return '<h1>Notification history</h1><div id="sr-inbox" aria-live="polite">Loading alerts…</div>';
+if(page==='inbox')return '<h1>Notification history</h1><div id="sr-inbox" aria-live="polite"></div>';
 if(page==='notifications'){
  const switches=['Push notifications','Transaction alerts','Payment reminders','Hide amounts'].map(function(t,i){return '<button class="entry" role="switch" aria-checked="false" disabled data-a="'+(i?'pushpref:'+(i-1):'pushdevice')+'"><span class="grow">'+t+'</span><span aria-hidden="true" class="sr-switch" '+(i?'data-choice="'+(i-1)+'"':'data-sr-push')+'></span></button>'});
  return '<h1>Notifications</h1>'+group(switches[0])+'<div class="note" data-push-info role="status"></div>'+label('Alert preferences')+group(switches.slice(1).join(''))+label('Devices')+group('<details open data-devices><summary class="entry">Registered devices</summary><div class="note">Checking devices…</div></details>'+link('Send test notification','pushtest','send'));
