@@ -59,32 +59,36 @@ async function decryptLedgerFile(raw:string,password:string,format:string){
   const plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:fileContext(format)},await key(password,salt,'decrypt'),ciphertext);
   return JSON.parse(new TextDecoder().decode(plaintext));
 }
-async function readLedgerBackup(user:Owner,base:CloudWorkspace|null,raw:string,password:string){
+async function decodeLedgerBackup(raw:string,password:string){
   const data=await decryptLedgerFile(raw,password,backupFormat);
-  if(data?.version!==1||data.mode!=='ledger_only'||data.ownerId!==user.id||!Number.isFinite(data.createdAt)||!Array.isArray(data.transactions)||!Array.isArray(data.lendItems))throw Error('Backup belongs to another account or is invalid.');
-  const rows=ledger(data);validateRows(user,base,rows);
-  return {rows,createdAt:data.createdAt as number};
+  if(data?.version!==1||data.mode!=='ledger_only'||typeof data.ownerId!=='string'||!data.ownerId||
+     !Number.isFinite(data.createdAt)||!Array.isArray(data.transactions)||!Array.isArray(data.lendItems))throw Error('Invalid ledger backup.');
+  return {rows:ledger(data),ownerId:data.ownerId as string,createdAt:data.createdAt as number};
+}
+async function readLedgerBackup(user:Owner,base:CloudWorkspace|null,raw:string,password:string){
+  const backup=await decodeLedgerBackup(raw,password);
+  if(backup.ownerId!==user.id)throw Error('Backup belongs to another account.');
+  validateRows(user,base,backup.rows);
+  return backup;
 }
 
-const normalizeEmail = (email?:string) => email?.trim().toLowerCase() ?? '';
-export const isLedgerTransfer = (raw:string) => {
-  try { return raw.length <= MAX_BYTES * 2 && JSON.parse(raw)?.format === transferFormat; }
-  catch { return false; }
-};
-
-export async function exportLedgerTransfer(user:Owner,base:CloudWorkspace|null,raw:string,password:string,destination:string) {
-  const recipient = normalizeEmail(destination);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) || recipient === normalizeEmail(user.email)) throw Error('Enter a different sign-in email.');
-  const { rows, createdAt } = await readLedgerBackup(user,base,raw,password);
-  return encryptLedgerFile({version:1,mode:transferFormat,ownerId:user.id,recipient,createdAt,...rows},password,transferFormat);
-}
-
-export async function prepareLedgerTransfer(user:Owner,base:CloudWorkspace|null,current:Rows,raw:string,password:string) {
-  const file = await decryptLedgerFile(raw,password,transferFormat);
-  if (file?.version !== 1 || file.mode !== transferFormat || !file.recipient ||
-      file.recipient !== normalizeEmail(user.email) || typeof file.ownerId !== 'string' || !file.ownerId || file.ownerId === user.id ||
-      !Array.isArray(file.transactions) || !Array.isArray(file.lendItems)) throw Error('Transfer belongs to another account or is invalid.');
-  const rows = ledger(file);
+/** A locally provided file can be imported after password verification.
+ * Existing destination records are preserved. Drive restore uses readLedgerBackup. */
+export async function prepareDeviceLedgerImport(user:Owner,base:CloudWorkspace|null,current:Rows,raw:string,password:string) {
+  if(raw.length>MAX_BYTES*2)throw Error('Backup exceeds local size limit.');
+  let rows:Rows;
+  if (JSON.parse(raw)?.format === transferFormat) {
+    // Keep supporting transfer files that users downloaded before the button was removed.
+    const file = await decryptLedgerFile(raw,password,transferFormat);
+    if (file?.version !== 1 || file.mode !== transferFormat || !file.recipient ||
+        file.recipient !== user.email?.trim().toLowerCase() || typeof file.ownerId !== 'string' || !file.ownerId ||
+        !Array.isArray(file.transactions) || !Array.isArray(file.lendItems)) throw Error('Transfer belongs to another account or is invalid.');
+    rows = ledger(file);
+  } else {
+    const backup = await decodeLedgerBackup(raw,password);
+    if (backup.ownerId === user.id) return null;
+    rows = backup.rows;
+  }
   validateRows(user,base,rows);
   const deletedTransactions = new Set(base?.deletedTxIds);
   const deletedLoans = new Set(base?.deletedLendIds);

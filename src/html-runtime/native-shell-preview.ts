@@ -11,7 +11,7 @@ import { readOnlySettingsAction, verifiedSignInMethod, validDateFormat, formatRe
 import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync, ledgerSaveDelay } from './stage-auto-sync';
 import { buildStageCandidate, StagePersistence, supabaseStageTransport, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
-import { exportLedgerBackup, exportLedgerTransfer, isLedgerTransfer, prepareLedgerTransfer, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
+import { exportLedgerBackup, prepareDeviceLedgerImport, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, openTabDraft, type StorageLike, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild, cleanWorkspaceBuild, workspaceRoot } from './auth-stage';
@@ -953,21 +953,13 @@ async function start() {
     const restore=document.createElement('button');restore.type='button';restore.textContent='Restore preview';
     const alerts=document.createElement('button');alerts.type='button';alerts.textContent='Alert preview';
     const current=()=>{const w=engine.store.getState().workspace;if(stageInvalidated||!stageRemoteBase||!w)throw Error('Workspace unavailable.');return w;};
-    const askBackupPassphrase=(creating:boolean, uploadToDrive=false, transfer?:{email:string}):Promise<string|null>=>new Promise(resolve=>{
+    const askBackupPassphrase=(creating:boolean, uploadToDrive=false):Promise<string|null>=>new Promise(resolve=>{
       if(stageInvalidated){resolve(null);return;}
       const dialog=document.createElement('dialog');dialog.className='sd-stage-password-dialog';
       const form=document.createElement('form');form.method='dialog';
       const heading=document.createElement('h2');heading.id='sd-backup-password-title';
-      heading.textContent=transfer?'Transfer backup to another Gmail':uploadToDrive?'Back up to Google Drive':creating?'Create encrypted backup':'Unlock backup';
+      heading.textContent=uploadToDrive?'Back up to Google Drive':creating?'Create encrypted backup':'Unlock backup';
       dialog.setAttribute('aria-labelledby',heading.id);form.append(heading);
-      const destination=document.createElement('input');
-      if(transfer){
-        const emailLabel=document.createElement('label');
-        emailLabel.htmlFor=destination.id='sd-transfer-email';
-        emailLabel.textContent='Destination Gmail';
-        destination.type='email';destination.required=true;destination.maxLength=254;destination.autocomplete='off';
-        form.append(emailLabel,destination);
-      }
       const label=document.createElement('label');label.htmlFor='sd-backup-password';label.textContent='Backup password';
       const field=document.createElement('div');field.className='sd-backup-password-field';
       const input=document.createElement('input');input.id=label.htmlFor;input.type='password';input.required=true;
@@ -994,7 +986,6 @@ async function start() {
       form.onsubmit=event=>{
         event.preventDefault();
         if(!validBackupPassword(input.value)){input.setCustomValidity('Use four digits or a longer backup password.');input.reportValidity();return;}
-        if(transfer)transfer.email=destination.value;
         result=input.value;dialog.close();
       };
       dialog.addEventListener('close',()=>{input.value='';dialog.remove();resolve(stageInvalidated?null:result);},{once:true});try{dialog.showModal();}catch{dialog.remove();resolve(null);}
@@ -1344,14 +1335,16 @@ async function start() {
         if(legacy&&!await confirmStageAction({title:'Import older SpendDesk backup?',message:'This older local JSON file has no verified account identity. Continue only if it is your own backup. Only ledger records will be imported; settings and connected accounts stay unchanged. Set a password to protect the recovery copy.',confirmLabel:'This is my backup'}))return;
         const pass=await askBackupPassphrase(legacy);if(pass===null)return;
         requireRestoreReady();if(stageBaseHash!==hash)throw Error('Cloud changed');
-        if (allowLegacyLocal && productionDelivery && isLedgerTransfer(raw)) {
-          const before = current();
-          const next = await prepareLedgerTransfer(stageRemoteBase!.user,stageRemoteBase!.remote,before,raw,pass);
+        const before = current();
+        const next = allowLegacyLocal && productionDelivery && !legacy
+          ? await prepareDeviceLedgerImport(stageRemoteBase!.user,stageRemoteBase!.remote,before,raw,pass)
+          : null;
+        if (next) {
           const transactions=next.transactions.length-before.transactions.length;
           const loans=next.lendItems.length-before.lendItems.length;
           if(!transactions&&!loans)return 'These records are already in this account.';
           const destination=stageRemoteBase!.user.email;
-          if(!await confirmStageAction({title:'Import transferred records?',message:'Add '+transactions+' transactions and '+loans+' lending records to '+destination+'. Existing records and settings stay in place.',confirmLabel:'Import records'}))return;
+          if(!await confirmStageAction({title:'Import records from backup?',message:'Add '+transactions+' transactions and '+loans+' lending records to '+destination+'. Existing records and settings stay in place.',confirmLabel:'Import records'}))return;
           requireRestoreReady();
           if(stageBaseHash!==hash||!sameSnapshot(before.transactions,current().transactions)||!sameSnapshot(before.lendItems,current().lendItems))throw Error('Cloud changed');
           engine.workspace.persistStageRows(next.transactions,next.lendItems);engine.workspace.markDraftChanged();
@@ -1392,43 +1385,14 @@ async function start() {
           if(qaToolsBusy)return;qaToolsBusy=true;localRestore.disabled=true;const ui=startInline('Reviewing encrypted backup…',trigger);
           try{const message=await restoreProtected(await f.text(),hash,true);if(message){if(ui)ui.finish(message,'success');else feedback(message,'info');}else ui?.cancel();}
           catch(error){
-            const message=error instanceof Error && error.message.startsWith('Backup belongs to another account')
-              ? 'Open the original account and use Transfer backup to another Gmail.'
-              : 'Restore not applied. Check the file, password, destination account and sync status.';
+            const message=error instanceof Error && /record ID has conflicting details|includes records deleted/.test(error.message)
+              ? error.message
+              : 'Restore not applied. Check the backup file, password and sync status.';
             if(ui)ui.finish(message,'error');else feedback(message,'warning');
           }
           finally{qaToolsBusy=false;localRestore.disabled=false;}
         },{once:true});input.click();
       });
-      const transferExport=document.createElement('button');transferExport.type='button';
-      toolActions.set('Transfer local backup',transferExport);
-      transferExport.onclick=()=>{
-        if(!productionDelivery||qaToolsBusy)return;
-        if(!clean()){feedback('Save pending records or reload verified cloud data first.','warning');return;}
-        const input=document.createElement('input');input.type='file';input.accept='.json,application/json';
-        input.onchange=async()=>{
-          const file=input.files?.[0];
-          if(!file||!clean()||qaToolsBusy)return;
-          if(file.size>20_000_000){feedback('Backup exceeds local size limit.','warning');return;}
-          qaToolsBusy=true;
-          try{
-            const transfer={email:''};
-            const pass=await askBackupPassphrase(false,false,transfer);if(pass===null)return;
-            requireClean();
-            const user=stageRemoteBase!.user;
-            const output=await exportLedgerTransfer(user,stageRemoteBase!.remote,await file.text(),pass,transfer.email);
-            requireClean();
-            if(!await confirmStageAction({title:'Download transfer file?',message:'This encrypted file imports ledger records into '+transfer.email.trim()+'. Keep the file and backup password private.',confirmLabel:'Download transfer'}))return;
-            requireClean();
-            const url=URL.createObjectURL(new Blob([output],{type:'application/json'}));
-            const a=document.createElement('a');a.href=url;a.download='spendreserve-ledger-transfer.json';a.click();
-            setTimeout(()=>URL.revokeObjectURL(url),1000);
-            feedback('Transfer file downloaded.','success');
-          }catch{feedback('Transfer not created. Use a backup from this account, its backup password, and a different Gmail.','warning');}
-          finally{qaToolsBusy=false;}
-        };
-        input.click();
-      };
       const extendedQASettings=()=>canUseQAIntegrations(workspaceAccess)&&location.origin==='https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app';
       const saveSettings=async(patch:Record<string,unknown>)=>{
         const profileName = Object.keys(patch).length === 1 && typeof patch.name === 'string' ? patch.name : undefined;
@@ -1672,7 +1636,6 @@ async function start() {
           if(action==='save'){stop(event);saveNativeSettingsDialog(b);return;}
           if(action==='addcat'||action==='rename'||action==='remove'){const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&action!=='addcat'){const category=source.categories.find(c=>String(c.id)===String(source.selected));if(!category||category.id==='cat-salary'||(category.used||0)>0){stop(event);feedback('This category is protected or used by existing records.','warning');return;}}if(source?.page==='categories'||source?.page==='category')return;unavailable(event);return;}
           if(action==='confirmremove'){stop(event);const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&source.dialog==='remove'&&source.selected!==undefined)saveSettingsFromPage({category:{op:'remove',id:String(source.selected)}},b);else feedback('No category selected.','warning');return;}
-          if(action==='backup-transfer'){stop(event);openTool('Transfer local backup',b);return;}
           if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup',b);return;}
           if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore local backup',b);return;}
           if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||action.startsWith('wallet:smart-')||['go:wallets','go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;

@@ -207,14 +207,6 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     const app = root.querySelector<HTMLElement>('.app');
     if (!app) return;
     const header = app.querySelector<HTMLElement>(':scope > .main > header');
-    const restore = app.querySelector('button[data-a="pick"]');
-    if (import.meta.env.MODE === 'production-rollout' && options.persistentShell &&
-        bridge.snapshot().page === 'data' && restore && !app.querySelector('[data-a="backup-transfer"]')) {
-      const transfer = restore.cloneNode(true) as HTMLButtonElement;
-      transfer.dataset.a = 'backup-transfer';
-      transfer.querySelector('.grow')!.textContent = 'Transfer backup to another Gmail';
-      restore.after(transfer);
-    }
     // The root Settings screen uses the shared Dashboard header. Source-owned
     // subpages (Profile, Appearance, Categories, etc.) keep their original
     // header because it carries the approved Back action and page title.

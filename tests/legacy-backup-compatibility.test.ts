@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {isLegacyLocalBackup,prepareProtectedLegacyRestore,exportLedgerBackup,prepareProtectedRestore,exportLedgerTransfer,prepareLedgerTransfer} from '../src/html-runtime/stage-backup-alerts.ts';
+import {isLegacyLocalBackup,prepareProtectedLegacyRestore,exportLedgerBackup,prepareProtectedRestore,prepareDeviceLedgerImport} from '../src/html-runtime/stage-backup-alerts.ts';
 import type {CloudWorkspace} from '../src/lib/cloudWorkspace';
 import type {Transaction} from '../src/types/finance';
 
@@ -34,18 +34,18 @@ test('existing encrypted backup remains account-bound and restorable',async()=>{
  await assert.rejects(prepareProtectedRestore({...user,id:'other'},base,empty,encrypted,'1234'));
 });
 
-test('source-account transfer appends once to the specified Gmail without altering recipient records',async()=>{
+test('an existing encrypted JSON imports directly on another Gmail and preserves its records',async()=>{
  const recipient={...user,id:'destination',email:'destination@gmail.com'};
  const target={...base,owner:recipient.email};
  const existing={...tx,id:'existing-record',amount:100,receiptImage:'keep-this-receipt'};
- const backup=await exportLedgerBackup(user,base,rows,'transfer-password');
- await assert.rejects(exportLedgerTransfer(recipient,target,backup,'transfer-password',user.email));
- const transferred=await exportLedgerTransfer(user,base,backup,'transfer-password','Destination@gmail.com');
+ const backup=await exportLedgerBackup(user,base,rows,'backup-password');
  const before={...empty,transactions:[existing]};
- const imported=await prepareLedgerTransfer(recipient,target,before,transferred,'transfer-password');
- assert.deepEqual(imported.transactions,[existing,tx]);
- assert.deepEqual(await prepareLedgerTransfer(recipient,target,imported,transferred,'transfer-password'),imported);
- await assert.rejects(prepareLedgerTransfer({...recipient,email:'wrong@gmail.com'},null,before,transferred,'transfer-password'));
- await assert.rejects(prepareLedgerTransfer(recipient,target,before,transferred,'invalid-password'));
- await assert.rejects(prepareLedgerTransfer(recipient,target,{...empty,transactions:[{...tx,amount:1000}]},transferred,'transfer-password'));
+ assert.equal(await prepareDeviceLedgerImport(user,base,empty,backup,'backup-password'),null);
+ assert.deepEqual(await prepareDeviceLedgerImport(recipient,null,empty,backup,'backup-password'),rows);
+ const imported=await prepareDeviceLedgerImport(recipient,target,before,backup,'backup-password');
+ assert.deepEqual(imported?.transactions,[existing,tx]);
+ assert.deepEqual(await prepareDeviceLedgerImport(recipient,target,imported!,backup,'backup-password'),imported);
+ await assert.rejects(prepareDeviceLedgerImport(recipient,target,before,backup,'invalid-password'));
+ await assert.rejects(prepareDeviceLedgerImport(recipient,target,{...empty,transactions:[{...tx,amount:1000}]},backup,'backup-password'));
+ await assert.rejects(prepareDeviceLedgerImport(recipient,{...target,deletedTxIds:[tx.id]},before,backup,'backup-password'));
 });
