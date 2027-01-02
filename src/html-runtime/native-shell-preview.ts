@@ -1853,21 +1853,27 @@ async function start() {
     const profile = engine.store.getState().workspace?.profile;
     const displayName = profile?.name?.trim() || 'My Wallet';
     if (lastProfileName !== displayName) { lastProfileName = displayName; familyPage?.refreshProfile(); }
-    const initial = displayName.charAt(0).toUpperCase() || 'M';
-    const sideName = shell.querySelector<HTMLElement>('.sd-dashboard-sidebar .profile .copy b');
-    if (sideName) { if (sideName.textContent !== displayName) sideName.textContent = displayName; sideName.title = displayName; }
+    const viewed = shared?.selected();
+    const accountName = viewed?.name || displayName;
+    const initial = accountName.charAt(0).toUpperCase();
+    const accountType = viewed ? 'Shared account' : 'Personal account';
+    const sidebar = shell.querySelector<HTMLElement>('.sd-dashboard-sidebar .profile')!;
+    const sideName = sidebar.querySelector<HTMLElement>('.copy b')!;
+    const sideType = sidebar.querySelector<HTMLElement>('.copy .tiny')!;
+    if (sideName.textContent !== accountName) sideName.textContent = sideName.title = accountName;
+    if (sideType.textContent !== accountType) sideType.textContent = accountType;
     shell.querySelectorAll<HTMLElement>('.avatar').forEach(node => { if (node.textContent !== initial) node.textContent = initial; });
+    const mobileAccount = shell.querySelector('.sd-dashboard-header [data-pop="account"]')!;
+    const mobileLabel = `Account: ${accountName}, ${accountType}`;
+    if (mobileAccount.getAttribute('aria-label') !== mobileLabel) mobileAccount.setAttribute('aria-label', mobileLabel);
     const account = shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing) .sd-native-profile');
     if (account) {
       const copy = account.querySelector('b')!;
       const avatar = account.querySelector('.sd-native-profile-avatar')!;
       const subtitle = copy.parentElement!.querySelector('span')!;
-      const viewed = account.querySelector('.fc-switch-toggle') ? shared?.selected() : undefined;
-      const accountName = viewed?.name || displayName;
       if (copy.textContent !== accountName) copy.textContent = copy.title = accountName;
-      const accountInitial = accountName.charAt(0).toUpperCase();
-      if (avatar.textContent !== accountInitial) avatar.textContent = accountInitial;
-      const label = viewed ? 'Shared account' : familyAvailable ? 'Personal account' : profile?.email || 'Personal account';
+      if (avatar.textContent !== initial) avatar.textContent = initial;
+      const label = familyAvailable || viewed ? accountType : profile?.email || accountType;
       if (subtitle.textContent !== label) subtitle.textContent = subtitle.title = label;
     }
   };
@@ -2133,7 +2139,7 @@ async function start() {
       toggle.setAttribute('aria-expanded', 'false');
       const identity = menu.querySelector('.sd-native-profile')!;
       toggle.append(...identity.childNodes);
-      toggle.insertAdjacentHTML('beforeend', '<span class="fc-switch-mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h16m-4-4 4 4-4 4M21 17H5m4-4-4 4 4 4"/></svg>Switch</span>');
+      toggle.insertAdjacentHTML('beforeend', '<span class="fc-switch-mark" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h15m-4-4 4 4-4 4m5 6H5m4-4-4 4 4 4"/></svg></span>');
       toggle.onclick = () => {
         list.hidden = !list.hidden;
         toggle.setAttribute('aria-expanded', String(!list.hidden));

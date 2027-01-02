@@ -217,8 +217,9 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
 #native-shell .fc-switch-toggle > div > span { font-size: 12px; }
 #native-shell .fc-switch-toggle[aria-expanded="true"] { background: var(--sd-selected, #d5e4da); }
 #native-shell .fc-switch-toggle .fc-switch-mark {
-  display: inline-flex; align-items: center; gap: 4px;
-  font-size: 11px; overflow: visible; color: var(--sd-accent, #326b56);
+  display: grid; place-items: center; flex: 0 0 30px;
+  width: 30px; height: 30px; border-radius: 8px;
+  background: var(--sd-selected, #d5e4da); color: var(--sd-accent, #326b56);
 }
 #native-shell .fc-profile-switch[hidden] { display: none; }
 #native-shell .fc-switch-copy { flex: 1; min-width: 0; }
