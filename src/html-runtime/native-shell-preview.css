@@ -60,77 +60,48 @@ html,body{background:var(--ns-bg)!important}
   line-height:1!important;
   transition:background-color .25s,color .25s;
 }
-.native-shell-root .ns-header>.sd-dashboard-header.is-subpage{
-  display:flex!important;
-  align-items:center!important;
-  justify-content:space-between!important;
-  gap:10px!important;
-}
-/* Contextual pages keep their brand and Back; the source has no command
-   capsule on these pages, so leave that existing behaviour unchanged. */
-.native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:last-child{display:flex!important;align-items:center!important;gap:8px!important}
-.native-shell-root .ns-subpage-back[hidden],
-.native-shell-root .ns-subpage-title[hidden]{display:none!important}
-.native-shell-root .ns-subpage-back{
+#ns-route-host .ns-subpage-back{
   width:34px;
   height:34px;
   min-width:34px;
   min-height:34px;
   border-radius:50%;
-  border:0;
+  border:1px solid var(--line,#dce5df);
   padding:0;
   display:inline-flex;
   align-items:center;
   justify-content:center;
-  background:#EDF1EF;
+  background:var(--panel,#fff);
   color:#192638;
   flex-shrink:0;
   position:relative;
   z-index:1;
   transition:background-color 140ms ease,transform 120ms ease;
 }
-.native-shell-root.dark .ns-subpage-back,
-.dark .native-shell-root .ns-subpage-back{
+html.dark #ns-route-host .ns-subpage-back{
   background:#212124;
   color:#FAFAFA;
 }
-.native-shell-root .ns-subpage-back:hover{
+#ns-route-host .ns-subpage-back:hover{
   background:#E2E8E5;
 }
-.native-shell-root.dark .ns-subpage-back:hover,
-.dark .native-shell-root .ns-subpage-back:hover{
+html.dark #ns-route-host .ns-subpage-back:hover{
   background:#2B2B30;
 }
-.native-shell-root .ns-subpage-back:disabled{opacity:.45;cursor:default}
-.native-shell-root .ns-subpage-back:active{
+#ns-route-host .ns-subpage-back:disabled{opacity:.45;cursor:default}
+#ns-route-host .ns-subpage-back:active{
   transform:scale(.96);
 }
-.native-shell-root .ns-subpage-back:focus-visible{
+#ns-route-host .ns-subpage-back:focus-visible{
   outline:2px solid var(--accent,var(--green));
   outline-offset:2px;
 }
-.native-shell-root .ns-subpage-back svg{
+#ns-route-host .ns-subpage-back svg{
   width:16px!important;
   height:16px!important;
   display:block;
 }
-.native-shell-root .ns-subpage-title{
-  position:absolute;
-  left:50%;
-  transform:translateX(-50%);
-  max-width:calc(100% - 84px);
-  white-space:nowrap;
-  overflow:visible;
-  text-overflow:clip;
-  text-align:center;
-  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  font-size:15px;
-  font-weight:650;
-  line-height:1.2;
-  letter-spacing:-.01em;
-  color:var(--ink);
-  pointer-events:none;
-}
+
 .native-shell-root .ns-side>.sd-dashboard-sidebar{
   position:fixed;
   top:0;
@@ -418,11 +389,7 @@ body:has(.ns-route.is-active .sd-b2-add-layer.open) .native-shell-root [data-pop
 }
 
 @media(max-width:899px){
-  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:first-child{flex-shrink:0}
-  .native-shell-root .ns-subpage-title{
-    position:static;transform:none;left:auto;max-width:none;min-width:0;
-    flex:1;text-align:right;
-  }
+
   .ns-route .app>.side,
   .ns-route .app>.sidebar,
   .ns-route .app>.sd-dashboard-sidebar{
@@ -548,14 +515,6 @@ html.sd-theme-prepaint-dark #ns-route-host .ns-route .app>.main{
   min-height:52px!important;
   visibility:hidden!important;
   pointer-events:none!important;
-}
-.ns-route #sdc1 .main>header:has(.back)~main h1,
-.ns-route #sc1 .main>main h1,
-.ns-route.ns-from-settings #sdc1 .main>main h1{
-  display:none!important;
-}
-.ns-route #sc1 .main>header:has(.back)~main .heading:has(h1){
-  justify-content:flex-end!important;
 }
 .ns-route .app>.main>:not(.sd-dashboard-header):not(.header:not(:has(.back))):not(.sd-dashboard-bottom):not(.tabs):not(.sd-integrations-bottom):not(.sd-settings-bottom){
   pointer-events:auto;
@@ -698,7 +657,7 @@ html.sd-theme-prepaint-dark #ns-route-host .ns-route .app>.main{
   .ns-route.is-active #sc1 .main>main,
   .native-shell-root .sd-dashboard-sidebar .profile::after,
   .native-shell-root .ns-header>.sd-dashboard-header .plain,
-  .native-shell-root .ns-subpage-back,
+  #ns-route-host .ns-subpage-back,
   .native-shell-root .ns-nav-capsule,
   .native-shell-root .ns-add-circle,
   .native-shell-root .ns-add-circle svg{
@@ -1434,20 +1393,12 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 
 
 #native-shell .ns-header .sr-bell{color:inherit;display:inline-grid;place-items:center;padding:0;min-height:34px;width:36px;background:none;border:0;cursor:pointer}
-#native-shell .ns-header .is-subpage .sr-bell{display:none}
 @media(max-width:620px){
  #native-shell .ns-header .sr-name{width:96px!important;height:15px!important}
  #native-shell .ns-header .sr-bell{width:34px;min-height:42px}
  #sd5 .records-enhanced .filters button{padding-inline:1px!important;font-size:11px!important}
 }
 
-/* N18.7: subpages are intentionally quiet. Keep only brand/back/title; the
-   dashboard calendar, refresh and account controls belong to top-level pages. */
-.native-shell-root .ns-header>.sd-dashboard-header.is-subpage:not(.is-history)>.row:last-child{display:none!important}
-.native-shell-root .ns-header>.sd-dashboard-header.is-history>.row:last-child{display:flex!important;align-items:center!important;gap:8px!important}
-.native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-title{max-width:none;overflow:visible;text-overflow:clip}
-.native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-back{margin-right:8px}
-.native-shell-root .ns-header>.sd-dashboard-header.is-history .ns-subpage-back{display:none!important}
 #sdc1 [data-a="go:telegram"],#sdc1 [data-act="go:telegram"]{display:none!important}
 
 /* Unified bulk selection controls for records and lending.
@@ -1518,48 +1469,9 @@ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sh
 .native-shell-root .sr-bell-badge[hidden]{display:none!important}
 html,body{min-height:100%;overscroll-behavior-y:none}
 
-/* N18.8 header cleanup: desktop keeps one persistent sidebar brand; contextual
-   settings pages use the sidebar Back + brand, while history retains the normal
-   command header. */
 @media(min-width:900px){
   .native-shell-root .sd-dashboard-header>.row:first-child{display:none!important}
-  .native-shell-root .sd-dashboard-header.is-subpage:not(.is-history)>.row:last-child{display:none!important}
-  .native-shell-root .sd-dashboard-header.is-history>.row:last-child{display:flex!important}
 }
-@media(max-width:899px){
-  .native-shell-root .sd-dashboard-header.is-subpage:not(.is-history)>.row:first-child{display:flex!important;align-items:center!important;min-width:0!important;flex:1!important}
-  .native-shell-root .sd-dashboard-header.is-history>.row:last-child{display:flex!important;align-items:center!important}
-}
-.native-shell-root .sd-dashboard-sidebar .brand>.ns-subpage-back{display:inline-flex!important}
-.native-shell-root .sd-dashboard-header.is-history .ns-subpage-title{font-weight:650}
-
-.native-shell-root .sd-dashboard-sidebar .brand>.ns-subpage-back[hidden]{display:none!important}
-.native-shell-root .sd-dashboard-sidebar .brand>.ns-subpage-back:not([hidden]){display:inline-flex!important}
-
-
-/* N18.10: settings root and all settings subpages use a quiet mobile/tablet header. */
-@media (max-width:899px){
-  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage{
-    position:relative!important;display:flex!important;justify-content:center!important;align-items:center!important;
-    min-height:52px!important;padding:0 16px!important;gap:0!important;
-  }
-  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:first-child{
-    position:absolute!important;left:12px!important;top:0!important;height:52px!important;width:40px!important;
-    display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:0!important;
-  }
-  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:first-child .logo,
-  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:first-child .sr-name{display:none!important}
-  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage>.row:last-child{display:none!important}
-  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-back{display:inline-flex!important;margin:0!important}
-  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage .ns-subpage-title{
-    position:static!important;transform:none!important;display:block!important;flex:none!important;
-    max-width:calc(100% - 96px)!important;min-width:0!important;margin:0 auto!important;
-    text-align:center!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;
-    font-size:15px!important;font-weight:650!important;
-  }
-  .native-shell-root .ns-header>.sd-dashboard-header.is-subpage.is-history>.row:first-child{display:flex!important}
-}
-
 
 /* N18.11: lock notification history to the mobile/tablet viewport. */
 @media (max-width:899px){
@@ -1593,3 +1505,19 @@ html,body{min-height:100%;overscroll-behavior-y:none}
     background: transparent !important;
   }
 }
+
+#ns-route-host .ns-content-heading {
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px;
+  min-width: 0; margin: 20px 0 16px;
+}
+#ns-route-host .ns-content-heading > h1 {
+  display: block !important; min-width: 0; margin: 0 !important;
+  font: 650 clamp(20px, 2.2vw, 24px)/1.25 var(--sd-font-sans, sans-serif) !important;
+  letter-spacing: -.02em;
+}
+#ns-route-host :is(#sc1, #sdc1) .heading:has(.ns-content-heading) { align-items: center; justify-content: space-between; }
+#ns-route-host .heading > .ns-content-heading { margin-bottom: 0; }
+#ns-route-host #sc1 main:has(> #sr-inbox) > .ns-content-heading {
+  width: min(100%, 860px); margin-inline: auto;
+}
+#ns-route-host .ns-subpage-back[hidden] { display: none !important; }

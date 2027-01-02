@@ -1676,10 +1676,6 @@ async function start() {
     renderStageNotice();
   }
   const headerEl = shell.querySelector<HTMLElement>('.ns-header > .sd-dashboard-header')!;
-  // Keep both responsive brand rows mounted. Only the contextual Back and
-  // title change; replacing the header would remove the persistent logo.
-  const headerBrand = headerEl.querySelector<HTMLElement>(':scope > .row:first-child')!;
-  const sidebarBrand = shell.querySelector<HTMLElement>('.sd-dashboard-sidebar .brand')!;
   const createContextBack = () => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -1709,14 +1705,6 @@ async function start() {
   window.addEventListener('spendreserve:notifications-changed',()=>void refreshBellBadge());
   const bellTimer = window.setInterval(()=>{ if (!document.hidden) void refreshBellBadge(); }, familyAvailable || FAMILY_ACCESS_ENABLED ? 15000 : 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshBellBadge(); });
-  const compactBack = createContextBack();
-  const desktopBack = createContextBack();
-  headerBrand.prepend(compactBack);
-  sidebarBrand.prepend(desktopBack);
-  const contextTitle = document.createElement('span');
-  contextTitle.className = 'ns-subpage-title';
-  contextTitle.hidden = true;
-  headerBrand.after(contextTitle);
   const subpageHistoryDepth: Record<Route, number> = {
     'family-connect': 0,
     dashboard: 0,
@@ -1755,16 +1743,24 @@ async function start() {
 
   const renderSubpageHeader = () => {
     const title = getRouteSubpageTitle(active);
-    const isHistory = title === 'Notification history';
-    const sourceBack = roots[active].querySelector<HTMLButtonElement>('.main > header .back');
-    const showBack = Boolean(title);
-    const showTitle = Boolean(title);
-    headerEl.classList.toggle('is-subpage', showTitle);
-    headerEl.classList.toggle('is-history', isHistory);
-    for(const back of [compactBack,desktopBack])if(back.hidden!==!showBack)back.hidden=!showBack;
-    compactBack.disabled = desktopBack.disabled = Boolean(sourceBack?.disabled);
-    if(contextTitle.hidden!==!showTitle)contextTitle.hidden=!showTitle;
-    if (contextTitle.textContent !== (title || '')) contextTitle.textContent = title || '';
+    if (!title) return;
+    const root = roots[active];
+    const content = root.querySelector<HTMLElement>(active === 'analytics' ? '.sd-salary-report:not([hidden])' : '.main > main');
+    if (!content) return;
+    let row = content.querySelector<HTMLElement>('.ns-content-heading');
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'ns-content-heading';
+      const heading = active === 'analytics' ? null : content.querySelector('h1');
+      const label = heading ?? document.createElement('h1');
+      if (heading) heading.before(row);
+      else { label.textContent = title; content.prepend(row); }
+      row.append(createContextBack(), label);
+    }
+    const back = row.querySelector<HTMLButtonElement>('.ns-subpage-back')!;
+    back.hidden = false;
+    const disabled = Boolean(root.querySelector<HTMLButtonElement>('.main > header .back')?.disabled);
+    if (back.disabled !== disabled) back.disabled = disabled;
   };
   syncShellSubpage = renderSubpageHeader;
   resetSettingsSubpages = () => {
@@ -1958,6 +1954,51 @@ async function start() {
     history.replaceState({ ...history.state, route: 'settings', sub: 'inbox', fromBell: true }, '', location.href);
   };
 
+  window.addEventListener('click', event => {
+    const target = event.target as HTMLElement;
+    if (!target.closest('#ns-route-host .ns-route.is-active .ns-content-heading > .ns-subpage-back')) return;
+    if(active==='settings'&&history.state?.fromBell&&window.__spendDeskSettingsC1?.snapshot().page==='inbox'){
+      event.preventDefault();event.stopPropagation();history.back();return;
+    }
+    if(active==='analytics'&&isSalaryReportOpen()){event.preventDefault();event.stopPropagation();closeSalaryReport();renderSubpageHeader();return;}
+    triggerHaptic(6);
+    event.preventDefault();
+    event.stopPropagation();
+    clearSignatureToast();
+    roots[active].querySelectorAll('.toast,.sd5-notification,.sd-native-toast').forEach(node=>node.remove());
+    dismissActivePopovers(roots[active]);
+    const sourceBack = roots[active].querySelector<HTMLElement>('.main > header .back');
+    if(active==='integrations'&&integrationsFromSettings&&subpageHistoryDepth.integrations===0){
+      if(history.state?.serviceEntry||history.state?.fromSettings)history.back();
+      else{
+        const sub=new URL(location.href).searchParams.get('sub')||'';
+        setActive('settings',true);
+        if(['drive','history','schedule'].includes(sub)){
+          restoreNativeLocation('settings','data');
+          const url=new URL(location.href);url.searchParams.set('sub','data');
+          history.replaceState({...history.state,sub:'data'},'',url);
+        }
+      }
+      return;
+    }
+    if (sourceBack) {
+      if (subpageHistoryDepth[active] > 0 && Number(history.state?.subDepth ?? 0) > 0) {
+        history.back();
+      } else {
+        suppressSubpageHistory = true;
+        sourceBack.click();
+        queueMicrotask(() => {
+          suppressSubpageHistory = false;
+          renderSubpageHeader();
+        });
+      }
+
+    } else if (active === 'settings') {
+      setActive(lastNonSettingsRoute, true);
+    }
+    return;
+  }, true);
+
   shell.addEventListener('click', event => {
     const target = event.target as HTMLElement;
     // Menu buttons own their own click events; do not dismiss them at shell capture.
@@ -1965,49 +2006,6 @@ async function start() {
     if(bell.contains(target)){
       event.preventDefault();event.stopPropagation();
       openNotificationHistory();
-      return;
-    }
-    const subBack = target.closest<HTMLElement>('.ns-subpage-back');
-    if (subBack) {
-      if(active==='settings'&&history.state?.fromBell&&window.__spendDeskSettingsC1?.snapshot().page==='inbox'){
-        event.preventDefault();event.stopPropagation();history.back();return;
-      }
-      if(active==='analytics'&&isSalaryReportOpen()){event.preventDefault();event.stopPropagation();closeSalaryReport();renderSubpageHeader();return;}
-      triggerHaptic(6);
-      event.preventDefault();
-      event.stopPropagation();
-      clearSignatureToast();
-    roots[active].querySelectorAll('.toast,.sd5-notification,.sd-native-toast').forEach(node=>node.remove());
-    dismissActivePopovers(roots[active]);
-      const sourceBack = roots[active].querySelector<HTMLElement>('.main > header .back');
-      if(active==='integrations'&&integrationsFromSettings&&subpageHistoryDepth.integrations===0){
-        if(history.state?.serviceEntry||history.state?.fromSettings)history.back();
-        else{
-          const sub=new URL(location.href).searchParams.get('sub')||'';
-          setActive('settings',true);
-          if(['drive','history','schedule'].includes(sub)){
-            restoreNativeLocation('settings','data');
-            const url=new URL(location.href);url.searchParams.set('sub','data');
-            history.replaceState({...history.state,sub:'data'},'',url);
-          }
-        }
-        return;
-      }
-      if (sourceBack) {
-        if (subpageHistoryDepth[active] > 0 && Number(history.state?.subDepth ?? 0) > 0) {
-          history.back();
-        } else {
-          suppressSubpageHistory = true;
-          sourceBack.click();
-          queueMicrotask(() => {
-            suppressSubpageHistory = false;
-            renderSubpageHeader();
-          });
-        }
-
-      } else if (active === 'settings') {
-        setActive(lastNonSettingsRoute, true);
-      }
       return;
     }
     const pageButton = target.closest<HTMLElement>('[data-page]');

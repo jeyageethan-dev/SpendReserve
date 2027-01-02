@@ -301,3 +301,22 @@ html.dark #native-shell [data-sd-account="family"]:has(.fc-new) { background: #2
 
 .fc-connection .fc-direct-switch { width: 38px; flex: 0 0 38px; padding: 0; }
 .fc-connection .fc-direct-switch svg { display: block; width: 17px; height: 17px; }
+
+.fc-page .fc-header h1 { gap: 12px; }
+.fc-spinner { animation: fc-spin .7s linear infinite; }
+.fc-connection-menu [data-fc-switch] .fc-spinner { margin-inline-end: 7px; vertical-align: middle; }
+@keyframes fc-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 899px) {
+  .fc-dialog, .fc-v6-dialog {
+    width: 100%; max-width: 100%; margin: auto auto 0;
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px));
+    border-radius: 22px 22px 0 0;
+    padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  }
+  .fc-dialog[open] { animation: fc-sheet-in 220ms cubic-bezier(.2,.65,.25,1); }
+  @keyframes fc-sheet-in { from { translate: 0 100%; } to { translate: 0 0; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fc-dialog[open], .fc-spinner { animation: none; }
+}

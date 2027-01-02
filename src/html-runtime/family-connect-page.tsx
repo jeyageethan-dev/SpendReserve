@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowLeft, ArrowLeftRight, Check, CheckCircle2, ChevronRight, Ellipsis, Eye, Link2, Pencil, Trash2,
+  ArrowLeftRight, Check, CheckCircle2, ChevronLeft, ChevronRight, LoaderCircle, Ellipsis, Eye, Link2, Pencil, Trash2,
   History, Inbox, LockKeyhole, LogIn, Mail, Plus, Send, ShieldCheck, SlidersHorizontal, UserPlus, Users, X,
 } from 'lucide-react';
 import {
@@ -138,7 +138,7 @@ function PermissionPresets({ value, change, preset, onPreset }: {
 
 function FirstVisit({ connect, back }: { connect: () => void; back: () => void }) {
   return <>
-    <header className="fc-header"><h1><button className="fc-icon" type="button" aria-label="Back" onClick={back}><ArrowLeft /></button>Family Connect</h1></header>
+    <header className="fc-header"><h1><button className="ns-subpage-back" type="button" aria-label="Back" onClick={back}><ChevronLeft /></button>Family Connect</h1></header>
     <section className="fc-card fc-welcome">
       <span className="fc-welcome-icon"><Users /></span>
       <h2>Manage together, stay separate.</h2>
@@ -157,10 +157,10 @@ function FirstVisit({ connect, back }: { connect: () => void; back: () => void }
   </>;
 }
 
-function FamilyPage({ options, entry, updateDirectory }: {
+function FamilyPage({ options, entry, loadDirectory }: {
   options: Options;
   entry: { visible: boolean };
-  updateDirectory: (data: FamilyDirectory) => void;
+  loadDirectory: () => Promise<FamilyDirectory>;
 }) {
   const [directory, setDirectory] = useState<FamilyDirectory>();
   const [memberId, setMemberId] = useState('');
@@ -174,26 +174,42 @@ function FamilyPage({ options, entry, updateDirectory }: {
   const [preset, setPreset] = useState('view');
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [switchingId, setSwitchingId] = useState<string>();
   const [error, setError] = useState('');
   const sequence = useRef(0);
   const inFlight = useRef(false);
   const main = useRef<HTMLElement>(null);
+  const loaded = useRef(false);
   const refresh = async () => {
     const request = ++sequence.current;
-    const result = await getFamilyDirectory();
+    const result = await loadDirectory();
     if (request !== sequence.current) return;
+    loaded.current = true;
     setDirectory(result);
-    updateDirectory(result);
-    options.visited();
+    setError(current => current === 'Could not load Family Connect. Try again.' ? '' : current);
   };
 
   useEffect(() => {
-    if (!entry.visible) { sequence.current++; setDialog(null); return; }
-    setError('');
-    void refresh().catch(() => setError('Could not load Family Connect. Try again.'));
-
-    return () => { sequence.current++; };
-  }, [entry]);
+    if (!entry.visible) setDialog(null);
+    const refreshVisible = () => {
+      if (!document.hidden) void refresh().catch(() => {
+        if (entry.visible && !loaded.current) setError(current => current || 'Could not load Family Connect. Try again.');
+      });
+    };
+    refreshVisible();
+    const timer = entry.visible ? window.setInterval(refreshVisible, 8000) : undefined;
+    window.addEventListener('spendreserve:notifications-changed', refreshVisible);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      sequence.current++;
+      window.clearInterval(timer);
+      window.removeEventListener('spendreserve:notifications-changed', refreshVisible);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
+  }, [entry.visible]);
+  useEffect(() => {
+    if (entry.visible && directory) options.visited();
+  }, [entry.visible, directory, options]);
   useEffect(() => {
     if (!entry.visible) return;
     const dismiss = (event: PointerEvent) => {
@@ -233,6 +249,14 @@ function FamilyPage({ options, entry, updateDirectory }: {
     }
   };
   const run = (operation: () => Promise<unknown>, success?: string, close?: boolean) => { void act(operation, success, close); };
+  const switchMember = (connected: FamilyMember, menu?: HTMLDetailsElement | null) => run(async () => {
+    setSwitchingId(connected.id);
+    try {
+      await options.switchAccount(options.selected() === connected.id
+        ? { id: options.actorId, name: options.actorName() } : connected);
+      if (menu) menu.open = false;
+    } finally { setSwitchingId(undefined); }
+  });
   const startConnect = () => {
     setEmail(''); setDirection('access'); setPermissions(viewOnly); setPreset('view'); setReview(false); setError(''); setDialog('connect');
   };
@@ -292,12 +316,11 @@ function FamilyPage({ options, entry, updateDirectory }: {
     <main className="fc-page fc-theme" ref={main}>
       {firstVisit ? <FirstVisit connect={startConnect} back={options.back} /> : (
         <header className="fc-header fc-page-heading">
-          <h1>Family Connect</h1>
+          <h1><button className="ns-subpage-back" type="button" aria-label="Back" onClick={options.back}><ChevronLeft /></button>Family Connect</h1>
           <button className="fc-button fc-primary" type="button" onClick={startConnect}><Plus />Connect</button>
         </header>
       )}
       {!dialog && error && <div className="fc-feedback" role="alert">{error}{!directory && <button type="button" onClick={() => run(refresh)}>Retry</button>}</div>}
-      {!directory && !error && <p className="fc-feedback" role="status">Loading Family Connect…</p>}
       {directory && !firstVisit && <>
         {incoming.length > 0 && <button className="fc-card fc-request-link" type="button" onClick={options.openHistory}>
           <span className="fc-icon-tile"><Inbox /></span><span><strong>Connection request</strong><small>Awaiting your approval</small></span>
@@ -317,9 +340,8 @@ function FamilyPage({ options, entry, updateDirectory }: {
                 <button type="button" className="fc-button fc-outline fc-direct-switch"
                   aria-label={options.selected() === connected.id ? 'Return to personal' : 'Switch account'}
                   title={options.selected() === connected.id ? 'Return to personal' : 'Switch account'}
-                  disabled={busy} onClick={() => run(() => options.switchAccount(options.selected() === connected.id
-                    ? { id: options.actorId, name: options.actorName() } : connected))}>
-                  <ArrowLeftRight aria-hidden="true" />
+                  disabled={busy} aria-busy={switchingId === connected.id} onClick={() => switchMember(connected)}>
+                  {switchingId === connected.id ? <LoaderCircle className="fc-spinner" aria-hidden="true" /> : <ArrowLeftRight aria-hidden="true" />}
                 </button>}
               {connected.theirs &&
                 <details className="fc-connection-more" onKeyDown={event => {
@@ -329,12 +351,17 @@ function FamilyPage({ options, entry, updateDirectory }: {
                   event.currentTarget.querySelector('summary')?.focus();
                 }}>
                   <summary aria-label={`More actions for ${connected.name}`}><Ellipsis /></summary>
-                  <div className="fc-connection-menu" onClick={event => { event.currentTarget.closest('details')!.open = false; }}>
+                  <div className="fc-connection-menu" onClick={event => { if (!(event.target as Element).closest('[data-fc-switch]')) event.currentTarget.closest('details')!.open = false; }}>
                     <button type="button" onClick={() => openMember(connected, 'manage')}>Manage access</button>
                     {connected.mine?.permissions.read && options.selected() !== connected.id &&
-                      <button type="button" onClick={() => run(() => options.switchAccount(connected))}>Switch account</button>}
-                    {options.selected() === connected.id && <button type="button" onClick={() =>
-                      run(() => options.switchAccount({ id: options.actorId, name: options.actorName() }))}>Return to personal</button>}
+                      <button type="button" data-fc-switch disabled={busy} aria-busy={switchingId === connected.id}
+                        onClick={event => switchMember(connected, event.currentTarget.closest('details'))}>
+                        {switchingId === connected.id && <LoaderCircle className="fc-spinner" aria-hidden="true" />}Switch account
+                      </button>}
+                    {options.selected() === connected.id && <button type="button" data-fc-switch disabled={busy} aria-busy={switchingId === connected.id}
+                      onClick={event => switchMember(connected, event.currentTarget.closest('details'))}>
+                      {switchingId === connected.id && <LoaderCircle className="fc-spinner" aria-hidden="true" />}Return to personal
+                    </button>}
                     <button type="button" className="fc-disconnect-action"
                       onClick={() => openMember(connected, 'disconnect')}>Disconnect account</button>
                   </div>
@@ -452,16 +479,15 @@ function FamilyPage({ options, entry, updateDirectory }: {
 export function mountFamilyConnect(container: HTMLElement, options: Options) {
   const host = container.querySelector<HTMLElement>('.fc-workspace')!;
   const root = createRoot(host);
-  let directory: FamilyDirectory | undefined;
+  let pending: Promise<FamilyDirectory> | undefined;
+  const loadDirectory = () => pending ??= getFamilyDirectory().finally(() => { pending = undefined; });
   let entry = { visible: false };
-  const render = () => root.render(<FamilyPage options={options} entry={entry} updateDirectory={value => { directory = value; }} />);
+  const render = () => root.render(<FamilyPage options={options} entry={entry} loadDirectory={loadDirectory} />);
+  render();
   return {
     show(visible: boolean) { entry = { visible }; render(); },
     refreshProfile: render,
-    async members() {
-      directory = await getFamilyDirectory();
-      return familyMembers(directory, options.actorId);
-    },
+    async members() { return familyMembers(await loadDirectory(), options.actorId); },
     dispose() { root.unmount(); },
   };
 }

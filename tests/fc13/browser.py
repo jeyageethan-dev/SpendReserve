@@ -108,7 +108,11 @@ with sync_playwright() as playwright:
     expect(page.get_by_role('heading', name='Manage together, stay separate.')).to_be_visible()
     capture(page, 'mobile-onboarding')
     page.get_by_role('button', name='Connect an account').click()
-    expect(page.get_by_role('dialog', name='Connect account')).to_be_visible()
+    connect_sheet = page.get_by_role('dialog', name='Connect account')
+    expect(connect_sheet).to_be_visible()
+    connect_sheet.evaluate('e => Promise.all(e.getAnimations().map(animation => animation.finished))')
+    rect = connect_sheet.bounding_box()
+    assert abs(900 - rect['y'] - rect['height']) <= 2, 'Connect should open from the bottom'
     capture(page, 'mobile-connect')
     context.close()
     print('PASS first-visit onboarding and mobile connect sheet')
@@ -126,8 +130,33 @@ with sync_playwright() as playwright:
     page.get_by_role('button', name='Notification history', exact=False).click()
     inbox = page.locator('#sr-inbox')
     expect(inbox.get_by_role('button', name='Accept', exact=True).first).to_be_visible()
+    expect(page.locator('#native-shell .ns-subpage-back')).to_have_count(0)
+    header = page.locator('#native-shell .sd-dashboard-header')
+    back = page.locator('#ns-settings .ns-content-heading').get_by_role('button', name='Back')
+    expect(back).to_be_visible()
+    assert back.bounding_box()['y'] >= header.bounding_box()['y'] + header.bounding_box()['height'] + 12
+    assert back.evaluate("e => getComputedStyle(e).borderRadius") == '50%'
+    expect(page.get_by_text('Loading alerts…', exact=True)).to_have_count(0)
     capture(page, 'desktop-notification')
-    page.evaluate('history.back()')
+    back.click()
+    expect(page.locator('#ns-dashboard')).to_be_visible()
+    page.get_by_role('button', name='Notification history', exact=False).click()
+    expect(inbox.get_by_role('button', name='Accept', exact=True).first).to_be_visible()
+    expect(page.get_by_text('Loading alerts…', exact=True)).to_have_count(0)
+    back.click()
+    expect(page.locator('#ns-dashboard')).to_be_visible()
+    controls = header.locator('[data-pop], .sr-bell')
+    header_layout = "(nodes) => nodes.map(node => [node.dataset.pop, getComputedStyle(node).display])"
+    original_header = controls.evaluate_all(header_layout)
+    page.locator('#native-shell [data-page="Settings"]:visible').first.click()
+    settings_page = page.locator('#ns-settings')
+    settings_page.locator('[data-a="go:appearance"]').click()
+    expect(settings_page.get_by_role('heading', name='Appearance', exact=True)).to_be_visible()
+    expect(header.get_by_role('button', name='Calendar')).to_be_visible()
+    assert controls.evaluate_all(header_layout) == original_header
+    settings_page.locator('.ns-content-heading').get_by_role('button', name='Back').click()
+    expect(settings_page.get_by_role('heading', name='Settings', exact=True)).to_be_visible()
+    settings_page.locator('.ns-content-heading').get_by_role('button', name='Back').click()
     expect(page.locator('#ns-dashboard')).to_be_visible()
     profile(page)
     expect(page.get_by_text('New', exact=True)).to_be_visible()
@@ -183,7 +212,22 @@ with sync_playwright() as playwright:
     expect(dialog.get_by_role('switch', name='Delete transactions')).to_have_count(0)
     capture(page, 'desktop-permissions')
     page.keyboard.press('Escape')
-    family.get_by_role('button', name='Switch account').click()
+    delayed = []
+    def hold_projection(route):
+        request = route.request
+        if request.method == 'POST' and request.post_data_json.get('action') == 'projection':
+            delayed.append(route)
+        else:
+            route.fallback()
+    page.route(api + '/functions/v1/family-access', hold_projection)
+    switch = family.get_by_role('button', name='Switch account')
+    switch.click()
+    expect(switch).to_have_attribute('aria-busy', 'true')
+    expect(switch.locator('.fc-spinner')).to_be_visible()
+    expect(family.get_by_text('Loading Family Connect…', exact=True)).to_have_count(0)
+    assert len(delayed) == 1
+    intercept(delayed.pop())
+    page.unroute(api + '/functions/v1/family-access', hold_projection)
     expect(family.get_by_text('Connected · Active', exact=True)).to_be_visible()
     sidebar_profile = page.locator('#native-shell .sd-dashboard-sidebar .profile')
     expect(sidebar_profile.locator('.copy b')).to_have_text('FC12 owner')
@@ -246,6 +290,13 @@ with sync_playwright() as playwright:
         assert page.locator('.fc-workspace').evaluate('(e) => e.scrollWidth <= e.clientWidth'), 'Horizontal overflow'
         assert page.locator('#ns-family-connect').evaluate('(e) => getComputedStyle(e).backgroundColor') == ('rgb(5, 5, 6)' if theme == 'dark' else 'rgb(245, 247, 246)')
         if name == 'mobile-dark':
+            page.get_by_role('button', name='Permissions for FC12 owner', exact=True).click()
+            permissions_sheet = page.get_by_role('dialog', name='Permissions')
+            expect(permissions_sheet).to_be_visible()
+            permissions_sheet.evaluate('e => Promise.all(e.getAnimations().map(animation => animation.finished))')
+            rect = permissions_sheet.bounding_box()
+            assert abs(height - rect['y'] - rect['height']) <= 2, 'Permissions should open from the bottom'
+            permissions_sheet.get_by_role('button', name='Close').click()
             profile(page)
             menu = page.locator('#native-shell > .sd-native-header-pop')
             toggle = menu.get_by_role('button', name='Switch account')
@@ -443,4 +494,13 @@ with sync_playwright() as playwright:
     assert owned['status'] == 'revoked'
     context.close()
     print('PASS owner disconnect removes the outgoing grant and preserves reverse access')
+    context, page = page_for(browser, 'member', 390, 844, 'light')
+    page.goto(app + '?route=settings&sub=inbox', wait_until='networkidle')
+    expect(page.locator('#sr-inbox .sr-history-segments')).to_be_visible()
+    api_request('outsider', 'send_request', direction='access', permissions=view,
+                email=fixture['member']['user']['email'])
+    expect(page.locator('#sr-inbox article').filter(has_text='FC12 outsider requested access')).to_be_visible(timeout=13000)
+    expect(page.get_by_text('Loading alerts…', exact=True)).to_have_count(0)
+    context.close()
+    print('PASS new notifications appear in the open history through a background refresh')
     browser.close()

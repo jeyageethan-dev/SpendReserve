@@ -186,6 +186,23 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
   };
 
   let writing = false;
+  type InboxSnapshot = { userId: string; logs: Awaited<ReturnType<typeof listNotificationLogs>>; pending: string[] };
+  let inboxSnapshot: InboxSnapshot | undefined;
+  let inboxRefresh: Promise<void> | undefined;
+  const resolvedRequests = new Set<string>();
+  const refreshInbox = () => {
+    const userId = engine.store.getState().identity.userId;
+    if (!userId || abort.signal.aborted || inboxRefresh) return;
+    inboxRefresh = Promise.all([listNotificationLogs(userId), options.familyNotifications?.pending().catch(() => undefined) ?? []])
+      .then(([logs, pending]) => {
+        if (abort.signal.aborted || engine.store.getState().identity.userId !== userId) return;
+        inboxSnapshot = { userId, logs, pending: pending ?? (inboxSnapshot?.userId === userId ? inboxSnapshot.pending : []) };
+        syncChrome();
+      })
+      .catch(() => { /* Keep the last inbox snapshot and retry in the background. */ })
+      .finally(() => { inboxRefresh = undefined; });
+  };
+
   const syncChrome = () => {
     const app = root.querySelector<HTMLElement>('.app');
     if (!app) return;
@@ -251,12 +268,15 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     if(plan&&!plan.dataset.ready){plan.dataset.ready='yes';plan.dispatchEvent(new Event('sr-plan-ready',{bubbles:true}));}
     const inbox=root.querySelector<HTMLElement>('#sr-inbox');
     const userId=engine.store.getState().identity.userId;
-    if(inbox&&!inbox.dataset.ready&&userId){
-      inbox.dataset.ready='yes';
-      void Promise.all([listNotificationLogs(userId), options.familyNotifications?.pending().catch(() => []) ?? []]).then(([result, pendingFamily])=>{
+    if (inbox && userId && inboxSnapshot?.userId === userId) {
+      const { logs: result, pending } = inboxSnapshot;
+      const pendingFamily = pending.filter(id => !resolvedRequests.has(id));
+      const signature = JSON.stringify([result, pendingFamily]);
+      if (inbox.dataset.inboxSignature !== signature) {
+        inbox.dataset.inboxSignature = signature;
         const pendingRequests = new Set(pendingFamily);
         const linkedRequest = new URL(location.href).searchParams.get('request');
-        let focusedRequest = false;
+        let focusedRequest = Boolean(linkedRequest && inbox.dataset.focusedRequest === linkedRequest);
         const rows = result.rows;
         if(!inbox.isConnected||abort.signal.aborted||userId!==engine.store.getState().identity.userId)return;
         const key = 'sr-notifications:' + userId;
@@ -349,7 +369,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
             if (row.url?.startsWith('?route=family-connect') || row.url?.startsWith('?route=settings&sub=inbox')) {
               const id = new URLSearchParams(row.url).get('request');
               if (id && id === linkedRequest && !focusedRequest) {
-                focusedRequest = true;
+                focusedRequest = true; inbox.dataset.focusedRequest = id;
                 requestAnimationFrame(() => { if (item.isConnected) item.scrollIntoView({ block: 'nearest' }); });
               }
               if (id && pendingRequests.has(id) && options.familyNotifications) {
@@ -360,6 +380,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
                   decline.disabled = true;
                   void options.familyNotifications?.accept(id).then(accepted => {
                     if (accepted) {
+                      resolvedRequests.add(id);
                       pendingRequests.delete(id);
                       mark();
                       render();
@@ -375,7 +396,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
                   decline.disabled = true;
                   accept.disabled = true;
                   void options.familyNotifications?.decline(id).then(() => {
-                    pendingRequests.delete(id); mark(); render();
+                    resolvedRequests.add(id); pendingRequests.delete(id); mark(); render();
                     clearSignatureToast();
                     showSharedToast(root, 'Request declined.');
                   }).catch(() => showSharedToast(root, 'Could not decline. Try again.', false)).finally(() => {
@@ -402,7 +423,11 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
           }
         };
         render();
-      }).catch(()=>{inbox.textContent='Unable to load notifications. Reopen to retry.'});
+      }
+    }
+    if (inbox && !inbox.dataset.inboxOpen) {
+      inbox.dataset.inboxOpen = 'true';
+      refreshInbox();
     }
     void syncNativePushCard();
     root.querySelectorAll<HTMLElement>('[data-service]').forEach(node=>{
@@ -429,6 +454,12 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     bridge.setDevice(sourceDevice());
   };
   project(); syncChrome(); installSharedNativePrecision(root);
+  refreshInbox();
+  const inboxTimer = window.setInterval(() => {
+    if (!document.hidden && root.querySelector('#sr-inbox') && (!options.persistentShell || root.closest('.ns-route.is-active'))) refreshInbox();
+  }, 8000);
+  window.addEventListener('spendreserve:notifications-changed', refreshInbox, { signal: abort.signal });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshInbox(); }, { signal: abort.signal });
 
   const persistSourceSettings = (appearanceChanged=false) => {
     if (writing) return;
@@ -537,7 +568,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
   document.addEventListener('click', event => { if (!root.contains(event.target as Node) && !(event.target as Element).closest('#native-shell')) closeSharedHeaderPopovers(root); }, { capture: true, signal: abort.signal });
 
   installContextualAddMenu({ root, trigger: () => root.querySelector<HTMLElement>('[data-pop="add"],[data-sd-settings-add]'), items: transactionAddItems, onAction: action => { const next = action as 'cash-in' | 'expense' | 'bank-sms'; if (options.onContextualAdd) options.onContextualAdd(next); else openContextualTransactionAdd(next); } });
-  const dispose = () => { abort.abort(); mutationObserver.disconnect(); if (ownsEngine) void engine.dispose(); };
+  const dispose = () => { window.clearInterval(inboxTimer); abort.abort(); mutationObserver.disconnect(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
   return { dispose, update: () => { if (!writing) project(); syncChrome(); } };
